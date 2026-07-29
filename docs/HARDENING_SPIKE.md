@@ -212,3 +212,58 @@ should be addressed before declaring production-ready:
    The existing PartDesign tools still reference geometry by generated names in
    some paths. Replace them with semantic selectors (e.g. by bounding box or
    face normal) to survive model regeneration.
+
+---
+
+## Fase 0 — Baseline checkpoint (done)
+
+The spike was committed as two checkpoint commits on `hardening-spike` before
+starting the production-hardening work:
+
+- `5aa7f9c` feat: hardening spike — MCP v2, bridge auth, workspace policy, safe
+  tools/prompts, new tools, and FreeCAD 1.1.3 integration tests.
+- `0f28027` docs: hardening evidence, user guides, and tool reference updates.
+
+### Reproduced baseline evidence
+
+Commands run from `/home/pablo/repos/MCP-FreeCAD` on 2026-07-29:
+
+```bash
+uv run pytest tests/unit -q
+# Result: all unit tests passed (475 tests in the suite)
+
+uv run ruff check src tests && uv run ruff format --check src tests
+# Result: All checks passed; 83 files already formatted
+
+uv run mypy src
+# Result: Success: no issues found in 29 source files
+
+uv run pytest tests/integration/test_e2e_release_flow.py -m standalone_freecad -q
+# Result: 8 passed — HEADLESS E2E OK
+
+uv run pytest tests/integration/test_e2e_gui_screenshot.py -m standalone_freecad -q
+# Result: 2 passed — GUI E2E OK
+
+uv build --wheel --out-dir /tmp/mcp_freecad_baseline
+# Result: freecad_robust_mcp-0.6.3.dev14+gd9a37118a.d20260729-py3-none-any.whl
+
+uv pip install --force-reinstall --python .venv/bin/python /tmp/mcp_freecad_baseline/freecad_robust_mcp-*.whl
+freecad-mcp --version
+# Result: freecad-mcp 0.6.3.dev14+gd9a37118a.d20260729
+```
+
+### Environment versions
+
+- Python: 3.11.14 (uv-managed)
+- MCP: 2.0.0
+- FreeCAD: 1.1.3 (AppImage extracted at `~/freecad-appimage/squashfs-root`)
+- Ruff: latest in uv.lock
+- mypy: 1.19.1
+
+### Next step
+
+The production hardening plan is saved at
+`/home/pablo/.claude/plans/production_hardening_mcp_freecad.md`. It organizes the
+remaining work into four phases: unified screenshot pipeline, GUI lifecycle/CI,
+secure deployment profile, and semantic face/edge selectors. Work starts from the
+above baseline.
