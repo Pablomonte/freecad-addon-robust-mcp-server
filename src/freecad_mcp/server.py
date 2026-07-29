@@ -38,9 +38,10 @@ import sys
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from freecad_mcp.config import FreecadMode, TransportType, get_config
 
@@ -57,6 +58,14 @@ INSTANCE_ID: str = str(uuid.uuid4())
 
 # Global bridge instance (initialized on startup via lifespan)
 _bridge: Any = None
+
+
+def get_package_version() -> str:
+    """Return the installed distribution version."""
+    try:
+        return version("freecad-robust-mcp")
+    except PackageNotFoundError:
+        return "0+unknown"
 
 
 def get_instance_id() -> str:
@@ -84,7 +93,7 @@ async def get_bridge() -> "FreecadBridge":
 
 
 @asynccontextmanager
-async def lifespan(_server: FastMCP) -> AsyncIterator[None]:
+async def lifespan(_server: MCPServer) -> AsyncIterator[None]:
     """Manage FreeCAD bridge lifecycle.
 
     This async context manager initializes the FreeCAD bridge on startup
@@ -156,18 +165,25 @@ async def lifespan(_server: FastMCP) -> AsyncIterator[None]:
 
 
 # Create the Robust MCP Server instance with lifespan
-mcp = FastMCP(
+mcp = MCPServer(
     name="freecad-mcp",
+    version=get_package_version(),
     lifespan=lifespan,
 )
 
 
 def register_all_components() -> None:
     """Register all MCP components (tools, resources, prompts)."""
+    config = get_config()
+
     # Register tools
     from freecad_mcp.tools import register_all_tools
 
-    register_all_tools(mcp, get_bridge)
+    register_all_tools(
+        mcp,
+        get_bridge,
+        enable_unsafe_tools=config.enable_unsafe_tools,
+    )
 
     # Register resources
     from freecad_mcp.resources import register_resources
@@ -177,7 +193,7 @@ def register_all_components() -> None:
     # Register prompts
     from freecad_mcp.prompts import register_prompts
 
-    register_prompts(mcp, get_bridge)
+    register_prompts(mcp, get_bridge, enable_unsafe_tools=config.enable_unsafe_tools)
 
 
 # Register all components
@@ -279,6 +295,8 @@ def apply_cli_args_to_env(args: argparse.Namespace) -> None:
             os.environ["FREECAD_SOCKET_PORT"] = str(args.port)
     if args.http_port:
         os.environ["FREECAD_HTTP_PORT"] = str(args.http_port)
+    if args.http_host:
+        os.environ["FREECAD_HTTP_HOST"] = args.http_host
     if args.log_level:
         os.environ["FREECAD_LOG_LEVEL"] = args.log_level
 
@@ -302,8 +320,12 @@ Environment Variables:
   FREECAD_XMLRPC_PORT    Port for XML-RPC connection (default: 9875)
   FREECAD_TRANSPORT      Transport type: stdio or http (default: stdio)
   FREECAD_HTTP_PORT      Port for HTTP transport (default: 8000)
+  FREECAD_HTTP_HOST      HTTP bind address (default: 127.0.0.1)
   FREECAD_LOG_LEVEL      Logging level: DEBUG, INFO, WARNING, ERROR
                          (default: INFO)
+  FREECAD_ENABLE_UNSAFE_TOOLS
+                         Expose unsandboxed Python and macro tools
+                         (default: false)
 
 Examples:
   # Start with default settings (XML-RPC mode, stdio transport)
@@ -369,6 +391,11 @@ Prerequisites:
     )
 
     parser.add_argument(
+        "--http-host",
+        help="Bind address for HTTP transport (overrides FREECAD_HTTP_HOST)",
+    )
+
+    parser.add_argument(
         "--log-level",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
         help="Logging level (overrides FREECAD_LOG_LEVEL)",
@@ -384,13 +411,7 @@ def main() -> None:
 
     # Handle --version
     if args.version:
-        try:
-            from importlib.metadata import version
-
-            ver = version("freecad-mcp")
-        except Exception:
-            ver = "unknown"
-        print(f"freecad-mcp {ver}")
+        print(f"freecad-mcp {get_package_version()}")
         print(f"Instance ID: {INSTANCE_ID}")
         sys.exit(0)
 
@@ -425,10 +446,14 @@ def main() -> None:
 
     # Run the server
     if config.transport == TransportType.HTTP:
-        logger.info("Starting HTTP transport on port %d", config.http_port)
+        logger.info(
+            "Starting HTTP transport on %s:%d",
+            config.http_host,
+            config.http_port,
+        )
         mcp.run(  # type: ignore[call-arg]
             transport="streamable-http",
-            host="0.0.0.0",  # noqa: S104
+            host=config.http_host,
             port=config.http_port,
         )
     else:

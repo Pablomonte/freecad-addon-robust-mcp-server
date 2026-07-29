@@ -16,6 +16,7 @@ import time
 import uuid
 from typing import Any
 
+from freecad_mcp.bridge import auth
 from freecad_mcp.bridge.base import (
     ConnectionStatus,
     DocumentInfo,
@@ -69,6 +70,7 @@ class SocketBridge(FreecadBridge):
         port: int = DEFAULT_SOCKET_PORT,
         timeout: float = DEFAULT_TIMEOUT,
         auto_reconnect: bool = True,
+        token: str | None = None,
     ) -> None:
         """Initialize the socket bridge.
 
@@ -77,11 +79,14 @@ class SocketBridge(FreecadBridge):
             port: Socket server port.
             timeout: Connection and request timeout in seconds.
             auto_reconnect: Whether to automatically reconnect on connection loss.
+            token: Bridge authentication token. If None, the token is loaded
+                from the environment or the well-known token file path.
         """
         self._host = host
         self._port = port
         self._timeout = timeout
         self._auto_reconnect = auto_reconnect
+        self._token = token if token is not None else auth.load_bridge_token()
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._connected = False
@@ -156,11 +161,13 @@ class SocketBridge(FreecadBridge):
 
         # Build JSON-RPC request
         request_id = str(uuid.uuid4())
+        request_params = dict(params) if params else {}
+        request_params["token"] = self._token
         request = {
             "jsonrpc": "2.0",
             "id": request_id,
             "method": method,
-            "params": params or {},
+            "params": request_params,
         }
 
         async with self._lock:
@@ -730,7 +737,19 @@ elif view_type_str == "Right":
 with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
     temp_path = f.name
 
+# Flush pending paint events and frame the geometry, otherwise the grab
+# can race the renderer and produce an image with no model in it.
+FreeCADGui.updateGui()
+_saved_camera = view.getCamera()
+view.fitAll()
+FreeCADGui.updateGui()
+
 view.saveImage(temp_path, {width}, {height}, "Current")
+
+# Restore the camera so a read-only screenshot does not move the user's
+# view, and so zoom/camera tools stay observable across captures.
+view.setCamera(_saved_camera)
+FreeCADGui.updateGui()
 
 with open(temp_path, "rb") as f:
     image_data = base64.b64encode(f.read()).decode("utf-8")

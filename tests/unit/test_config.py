@@ -16,15 +16,27 @@ class TestServerConfig:
         with mock.patch.dict(os.environ, {}, clear=True):
             config = ServerConfig()
 
-        assert config.mode == FreecadMode.EMBEDDED
+        assert config.mode == FreecadMode.XMLRPC
         assert config.socket_host == "localhost"
         assert config.socket_port == 9876
         assert config.timeout_ms == 30000
         assert config.max_output_size == 1_000_000
         assert config.transport == TransportType.STDIO
+        assert config.http_host == "127.0.0.1"
         assert config.http_port == 8000
         assert config.log_level == "INFO"
-        assert config.enable_sandbox is True
+        assert config.enable_unsafe_tools is False
+
+    def test_unsafe_tools_require_explicit_opt_in(self):
+        """Arbitrary execution tools should only be enabled explicitly."""
+        with mock.patch.dict(
+            os.environ,
+            {"FREECAD_ENABLE_UNSAFE_TOOLS": "true"},
+            clear=True,
+        ):
+            config = ServerConfig()
+
+        assert config.enable_unsafe_tools is True
 
     def test_socket_mode_from_env(self):
         """Configuration should read mode from environment."""
@@ -46,6 +58,17 @@ class TestServerConfig:
             config = ServerConfig()
 
         assert config.transport == TransportType.HTTP
+
+    def test_http_host_requires_explicit_remote_bind(self):
+        """HTTP should bind to loopback unless the operator opts out."""
+        with mock.patch.dict(
+            os.environ,
+            {"FREECAD_HTTP_HOST": "192.0.2.1"},
+            clear=True,
+        ):
+            config = ServerConfig()
+
+        assert config.http_host == "192.0.2.1"
 
     def test_invalid_port_raises_error(self):
         """Invalid port should raise validation error."""

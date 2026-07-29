@@ -300,6 +300,7 @@ class TestMain:
         mock_config.log_level = "INFO"
         mock_config.mode = FreecadMode.EMBEDDED
         mock_config.transport = TransportType.HTTP
+        mock_config.http_host = "127.0.0.1"
         mock_config.http_port = 8080
 
         with (
@@ -314,6 +315,7 @@ class TestMain:
             mock_run.assert_called_once()
             call_kwargs = mock_run.call_args.kwargs
             assert call_kwargs.get("transport") == "streamable-http"
+            assert call_kwargs.get("host") == "127.0.0.1"
             assert call_kwargs.get("port") == 8080
 
     def test_main_stdio_transport(self):

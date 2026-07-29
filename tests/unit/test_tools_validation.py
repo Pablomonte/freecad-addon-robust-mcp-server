@@ -39,7 +39,11 @@ class TestValidationTools:
         async def get_bridge():
             return mock_bridge
 
-        register_validation_tools(mock_mcp, get_bridge)
+        register_validation_tools(
+            mock_mcp,
+            get_bridge,
+            enable_unsafe_tools=True,
+        )
         return mock_mcp._registered_tools
 
     # ========== validate_object tests ==========
@@ -465,6 +469,186 @@ class TestValidationTools:
         call_args = mock_bridge.execute_python.call_args[0][0]
         assert "SpecificDoc" in call_args
 
+    # ========== check_printability tests ==========
+
+    @pytest.mark.asyncio
+    async def test_check_printability_valid(self, register_tools, mock_bridge):
+        """check_printability should report a printable solid as valid."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True,
+                result={
+                    "is_valid": True,
+                    "is_watertight": True,
+                    "solids": 1,
+                    "shells": 1,
+                    "volume": 1000.0,
+                    "bounding_box": {
+                        "x_min": 0.0,
+                        "y_min": 0.0,
+                        "z_min": 0.0,
+                        "x_max": 10.0,
+                        "y_max": 10.0,
+                        "z_max": 10.0,
+                        "x_length": 10.0,
+                        "y_length": 10.0,
+                        "z_length": 10.0,
+                        "diagonal": 17.3205,
+                    },
+                    "mesh_stats": {
+                        "triangles": 12,
+                        "edges": 18,
+                        "components": 1,
+                        "non_manifold": False,
+                        "self_intersections": False,
+                        "is_solid": True,
+                    },
+                    "wall_thickness_estimate": 10.0,
+                    "min_wall_thickness": 1.0,
+                    "warnings": [],
+                },
+                stdout="",
+                stderr="",
+                execution_time_ms=1.0,
+                error_traceback=None,
+            )
+        )
+
+        check_printability = register_tools["check_printability"]
+        result = await check_printability("Box")
+
+        assert result["is_valid"] is True
+        assert result["is_watertight"] is True
+        assert result["mesh_stats"]["is_solid"] is True
+        assert result["wall_thickness_estimate"] == 10.0
+        assert result["warnings"] == []
+        mock_bridge.execute_python.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_check_printability_thin_walls(self, register_tools, mock_bridge):
+        """check_printability should warn about thin walls."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True,
+                result={
+                    "is_valid": True,
+                    "is_watertight": True,
+                    "solids": 1,
+                    "shells": 1,
+                    "volume": 10.0,
+                    "bounding_box": {
+                        "x_min": 0.0,
+                        "y_min": 0.0,
+                        "z_min": 0.0,
+                        "x_max": 10.0,
+                        "y_max": 10.0,
+                        "z_max": 0.5,
+                        "x_length": 10.0,
+                        "y_length": 10.0,
+                        "z_length": 0.5,
+                        "diagonal": 14.1767,
+                    },
+                    "mesh_stats": {
+                        "triangles": 12,
+                        "edges": 18,
+                        "components": 1,
+                        "non_manifold": False,
+                        "self_intersections": False,
+                        "is_solid": True,
+                    },
+                    "wall_thickness_estimate": 0.5,
+                    "min_wall_thickness": 1.0,
+                    "warnings": [
+                        "Minimum dimension/wall thickness estimate (0.5 mm) is below threshold of 1.0 mm"
+                    ],
+                },
+                stdout="",
+                stderr="",
+                execution_time_ms=1.0,
+                error_traceback=None,
+            )
+        )
+
+        check_printability = register_tools["check_printability"]
+        result = await check_printability("ThinBox", min_wall_thickness=1.0)
+
+        assert result["is_valid"] is True  # Valid but with warnings
+        assert len(result["warnings"]) > 0
+        assert "below threshold" in result["warnings"][0]
+
+    @pytest.mark.asyncio
+    async def test_check_printability_not_watertight(self, register_tools, mock_bridge):
+        """check_printability should detect non-solid mesh."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True,
+                result={
+                    "is_valid": False,
+                    "is_watertight": False,
+                    "solids": 0,
+                    "shells": 1,
+                    "volume": 0.0,
+                    "bounding_box": None,
+                    "mesh_stats": {
+                        "triangles": 10,
+                        "edges": 15,
+                        "components": 1,
+                        "non_manifold": True,
+                        "self_intersections": False,
+                        "is_solid": False,
+                    },
+                    "wall_thickness_estimate": 1.0,
+                    "min_wall_thickness": 1.0,
+                    "warnings": [
+                        "Mesh is not solid (has holes or open boundaries)",
+                        "Mesh has non-manifold geometry",
+                    ],
+                },
+                stdout="",
+                stderr="",
+                execution_time_ms=1.0,
+                error_traceback=None,
+            )
+        )
+
+        check_printability = register_tools["check_printability"]
+        result = await check_printability("OpenShell")
+
+        assert result["is_valid"] is False
+        assert result["is_watertight"] is False
+        assert result["mesh_stats"]["is_solid"] is False
+
+    @pytest.mark.asyncio
+    async def test_check_printability_not_found(self, register_tools, mock_bridge):
+        """check_printability should handle missing object."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True,
+                result={
+                    "is_valid": False,
+                    "is_watertight": False,
+                    "solids": 0,
+                    "shells": 0,
+                    "volume": None,
+                    "bounding_box": None,
+                    "mesh_stats": None,
+                    "wall_thickness_estimate": None,
+                    "min_wall_thickness": 1.0,
+                    "warnings": ["Object 'Missing' not found in document 'TestDoc'"],
+                },
+                stdout="",
+                stderr="",
+                execution_time_ms=1.0,
+                error_traceback=None,
+            )
+        )
+
+        check_printability = register_tools["check_printability"]
+        result = await check_printability("Missing", doc_name="TestDoc")
+
+        assert result["is_valid"] is False
+        assert "not found" in result["warnings"][0]
+
     # ========== safe_execute tests ==========
 
     @pytest.mark.asyncio
@@ -685,12 +869,17 @@ class TestValidationToolsRegistration:
         async def get_bridge():
             return MagicMock()
 
-        register_validation_tools(mcp, get_bridge)
+        register_validation_tools(
+            mcp,
+            get_bridge,
+            enable_unsafe_tools=True,
+        )
 
         expected_tools = [
             "validate_object",
             "validate_document",
             "undo_if_invalid",
+            "check_printability",
             "safe_execute",
         ]
 
@@ -698,3 +887,6 @@ class TestValidationToolsRegistration:
             assert tool_name in registered_tools, f"Tool {tool_name} not registered"
 
         assert len(registered_tools) == len(expected_tools)
+        assert "check_printability" in registered_tools
+        assert "safe_execute" in registered_tools
+        assert "execute_python" not in registered_tools

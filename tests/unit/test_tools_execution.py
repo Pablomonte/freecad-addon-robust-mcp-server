@@ -39,7 +39,11 @@ class TestExecutionTools:
         async def get_bridge():
             return mock_bridge
 
-        register_execution_tools(mock_mcp, get_bridge)
+        register_execution_tools(
+            mock_mcp,
+            get_bridge,
+            enable_unsafe_tools=True,
+        )
         return mock_mcp._registered_tools
 
     @pytest.mark.asyncio

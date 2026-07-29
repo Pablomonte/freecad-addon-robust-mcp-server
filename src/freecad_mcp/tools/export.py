@@ -7,6 +7,25 @@ to various file formats: STEP, STL, 3MF, OBJ, IGES, and FreeCAD native.
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freecad_mcp.config import get_config
+from freecad_mcp.utils.paths import validate_workspace_path
+
+
+def _validate_export_path(
+    path: str,
+    extensions: set[str],
+    *,
+    must_exist: bool = False,
+) -> None:
+    """Validate a file path against the workspace and extension policy."""
+    config = get_config()
+    validate_workspace_path(
+        path,
+        allowed_extensions=extensions,
+        must_exist=must_exist,
+        workspace_root=config.workspace_root,
+    )
+
 
 def _build_object_selection_code(object_names: list[str] | None) -> str:
     """Generate Python code for GUI-aware object selection.
@@ -71,6 +90,7 @@ def register_export_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) ->
                 - path: Path to exported file
                 - object_count: Number of objects exported
         """
+        _validate_export_path(file_path, {".step", ".stp"})
         bridge = await get_bridge()
 
         code = f"""
@@ -123,6 +143,7 @@ _result_ = {{
                 - path: Path to exported file
                 - object_count: Number of objects exported
         """
+        _validate_export_path(file_path, {".stl"})
         bridge = await get_bridge()
 
         code = f"""
@@ -186,6 +207,7 @@ _result_ = {{
                 - path: Path to exported file
                 - object_count: Number of objects exported
         """
+        _validate_export_path(file_path, {".3mf"})
         bridge = await get_bridge()
 
         code = f"""
@@ -249,6 +271,7 @@ _result_ = {{
                 - path: Path to exported file
                 - object_count: Number of objects exported
         """
+        _validate_export_path(file_path, {".obj"})
         bridge = await get_bridge()
 
         code = f"""
@@ -308,6 +331,7 @@ _result_ = {{
                 - path: Path to exported file
                 - object_count: Number of objects exported
         """
+        _validate_export_path(file_path, {".iges", ".igs"})
         bridge = await get_bridge()
 
         code = f"""
@@ -353,6 +377,7 @@ _result_ = {{
                 - document: Name of document containing imported objects
                 - objects: List of imported object names
         """
+        _validate_export_path(file_path, {".step", ".stp"}, must_exist=True)
         bridge = await get_bridge()
 
         code = f"""
@@ -403,6 +428,7 @@ _result_ = {{
                 - document: Name of document containing imported object
                 - object: Name of imported mesh object
         """
+        _validate_export_path(file_path, {".stl"}, must_exist=True)
         bridge = await get_bridge()
 
         code = f"""
@@ -432,3 +458,52 @@ _result_ = {{
         if result.success:
             return result.result
         raise ValueError(result.error_traceback or "STL import failed")
+
+    @mcp.tool()
+    async def import_iges(
+        file_path: str,
+        doc_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Import an IGES file into FreeCAD.
+
+        Args:
+            file_path: Path to the .iges or .igs file to import.
+            doc_name: Document to import into. Creates new if None.
+
+        Returns:
+            Dictionary with import result:
+                - success: Whether import was successful
+                - document: Name of document containing imported objects
+                - objects: List of imported object names
+        """
+        _validate_export_path(file_path, {".iges", ".igs"}, must_exist=True)
+        bridge = await get_bridge()
+
+        code = f"""
+import Part
+import os
+
+if not os.path.exists({file_path!r}):
+    raise FileNotFoundError(f"File not found: {file_path!r}")
+
+doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
+if doc is None:
+    doc = FreeCAD.newDocument("Imported")
+
+before_count = len(doc.Objects)
+
+Part.insert({file_path!r}, doc.Name)
+doc.recompute()
+
+new_objects = [obj.Name for obj in doc.Objects[before_count:]]
+
+_result_ = {{
+    "success": True,
+    "document": doc.Name,
+    "objects": new_objects,
+}}
+"""
+        result = await bridge.execute_python(code)
+        if result.success:
+            return result.result
+        raise ValueError(result.error_traceback or "IGES import failed")

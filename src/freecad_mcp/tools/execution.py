@@ -14,16 +14,26 @@ from freecad_mcp.server import get_instance_id
 
 
 def register_execution_tools(
-    mcp: Any, get_bridge: Callable[[], Awaitable[Any]]
+    mcp: Any,
+    get_bridge: Callable[[], Awaitable[Any]],
+    *,
+    enable_unsafe_tools: bool = False,
 ) -> None:
     """Register execution-related tools with the Robust MCP Server.
 
     Args:
         mcp: The FastMCP (Robust MCP Server) instance.
         get_bridge: Async function to get the active bridge.
+        enable_unsafe_tools: Whether to register arbitrary Python execution.
     """
 
-    @mcp.tool()
+    def unsafe_tool(func: Any) -> Any:
+        """Register an unsafe tool only after an explicit server opt-in."""
+        if enable_unsafe_tools:
+            return mcp.tool()(func)
+        return func
+
+    @unsafe_tool
     async def execute_python(
         code: str,
         timeout_ms: int = 30000,

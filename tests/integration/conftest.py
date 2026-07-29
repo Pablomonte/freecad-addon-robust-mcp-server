@@ -14,10 +14,11 @@ Instance ID Verification:
 from __future__ import annotations
 
 import os
-import xmlrpc.client
 from typing import Any
 
 import pytest
+
+from freecad_mcp.bridge.xmlrpc import AuthenticatedXmlRpcProxy
 
 # Global flag to track bridge availability (checked once per session)
 _bridge_available: bool | None = None
@@ -39,7 +40,7 @@ def _check_bridge_connection() -> tuple[bool, str | None, str | None]:
         return _bridge_available, _bridge_error, _bridge_instance_id
 
     try:
-        proxy = xmlrpc.client.ServerProxy("http://localhost:9875", allow_none=True)
+        proxy = AuthenticatedXmlRpcProxy("http://localhost:9875")
         result: dict[str, Any] = proxy.ping()  # type: ignore[assignment]
         if result.get("pong"):
             _bridge_available = True
@@ -247,7 +248,7 @@ def pytest_terminal_summary(
 
 
 @pytest.fixture(scope="module")
-def xmlrpc_proxy() -> xmlrpc.client.ServerProxy:
+def xmlrpc_proxy() -> AuthenticatedXmlRpcProxy:
     """Create XML-RPC proxy to FreeCAD Robust MCP Bridge.
 
     This fixture is shared across all integration test modules.
@@ -257,7 +258,7 @@ def xmlrpc_proxy() -> xmlrpc.client.ServerProxy:
     if not is_available:
         pytest.skip(error or "FreeCAD Robust MCP Bridge not available")
 
-    return xmlrpc.client.ServerProxy("http://localhost:9875", allow_none=True)
+    return AuthenticatedXmlRpcProxy("http://localhost:9875")
 
 
 @pytest.fixture(scope="module")
@@ -331,7 +332,7 @@ def freecad_is_headless() -> bool:
 
 
 def verify_bridge_instance(
-    proxy: xmlrpc.client.ServerProxy,
+    proxy: AuthenticatedXmlRpcProxy,
     expected_id: str | None,
 ) -> bool:
     """Verify we're connected to the expected bridge instance.

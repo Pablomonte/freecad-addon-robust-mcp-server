@@ -42,6 +42,7 @@ class ServerConfig(BaseSettings):
         timeout_ms: Default execution timeout in milliseconds.
         max_output_size: Maximum output size in bytes.
         transport: MCP transport type.
+        http_host: Bind address for HTTP transport.
         http_port: Port for HTTP transport.
         log_level: Logging level.
     """
@@ -54,7 +55,7 @@ class ServerConfig(BaseSettings):
     )
 
     # FreeCAD connection settings
-    mode: FreecadMode = FreecadMode.EMBEDDED
+    mode: FreecadMode = FreecadMode.XMLRPC
     freecad_path: Annotated[
         Path | None,
         Field(
@@ -87,8 +88,22 @@ class ServerConfig(BaseSettings):
         Field(ge=1000, description="Maximum output size in bytes"),
     ] = 1_000_000
 
+    # Workspace sandboxing. If set, open/import/save/export paths must resolve
+    # to a location inside this directory. Symlinks are resolved before the
+    # check, so a symlink that escapes the workspace is rejected.
+    workspace_root: Annotated[
+        Path | None,
+        Field(
+            description="Directory that file-based tools are restricted to. None disables restriction.",
+        ),
+    ] = None
+
     # MCP transport settings
     transport: TransportType = TransportType.STDIO
+    http_host: Annotated[
+        str,
+        Field(description="HTTP bind address"),
+    ] = "127.0.0.1"
     http_port: Annotated[
         int,
         Field(ge=1, le=65535, description="HTTP server port"),
@@ -97,10 +112,17 @@ class ServerConfig(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
-    # Security settings
-    enable_sandbox: bool = True
-    allow_file_access: bool = True
-    allow_network_access: bool = False
+    # Security settings. This is not a sandbox: when enabled, unsafe tools run
+    # with the same host permissions as FreeCAD.
+    enable_unsafe_tools: Annotated[
+        bool,
+        Field(
+            description=(
+                "Expose arbitrary Python execution and macro tools. "
+                "Disabled by default because this grants host code execution."
+            )
+        ),
+    ] = False
 
 
 def get_config() -> ServerConfig:

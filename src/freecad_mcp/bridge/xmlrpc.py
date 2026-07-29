@@ -23,6 +23,7 @@ import time
 import xmlrpc.client
 from typing import Any
 
+from freecad_mcp.bridge import auth
 from freecad_mcp.bridge.base import (
     ConnectionStatus,
     DocumentInfo,
@@ -38,6 +39,55 @@ from freecad_mcp.bridge.base import (
 DEFAULT_XMLRPC_HOST = "localhost"
 DEFAULT_XMLRPC_PORT = 9875
 DEFAULT_TIMEOUT = 30.0
+
+
+class AuthenticatedXmlRpcProxy:
+    """XML-RPC proxy that injects the bridge token into authenticated calls.
+
+    ``ping`` and ``get_instance_id`` are passed through unchanged. ``execute``
+    and ``get_view`` receive the token as an additional positional argument if
+    the caller did not already supply it.
+    """
+
+    _TOKEN_METHODS = frozenset({"execute", "get_view"})
+
+    def __init__(
+        self,
+        url: str,
+        token: str | None = None,
+    ) -> None:
+        """Initialize the authenticated proxy.
+
+        Args:
+            url: XML-RPC server URL, e.g. ``http://localhost:9875``.
+            token: Bridge authentication token. If None, the token is loaded
+                from the environment or the well-known token file path.
+        """
+        self._proxy = xmlrpc.client.ServerProxy(url, allow_none=True)
+        self._token = token if token is not None else auth.load_bridge_token()
+
+    def __getattr__(self, name: str) -> Any:
+        """Return a callable that injects the token for privileged methods."""
+        attr = getattr(self._proxy, name)
+        if name not in self._TOKEN_METHODS or not callable(attr):
+            return attr
+
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            if name == "execute" and len(args) == 1 and not kwargs:
+                return attr(args[0], self._token)
+            if name == "get_view" and len(args) == 3 and not kwargs:
+                return attr(args[0], args[1], args[2], self._token)
+            return attr(*args, **kwargs)
+
+        return wrapper
+
+    def __enter__(self) -> "AuthenticatedXmlRpcProxy":
+        """Return the proxy for use as a context manager."""
+        return self
+
+    def __exit__(self, *args: Any, **kwargs: Any) -> None:
+        """No cleanup needed; proxy is stateless."""
+        pass
 
 
 class XmlRpcBridge(FreecadBridge):
@@ -58,6 +108,7 @@ class XmlRpcBridge(FreecadBridge):
         host: str = DEFAULT_XMLRPC_HOST,
         port: int = DEFAULT_XMLRPC_PORT,
         timeout: float = DEFAULT_TIMEOUT,
+        token: str | None = None,
     ) -> None:
         """Initialize the XML-RPC bridge.
 
@@ -65,10 +116,13 @@ class XmlRpcBridge(FreecadBridge):
             host: XML-RPC server hostname.
             port: XML-RPC server port.
             timeout: Connection and request timeout in seconds.
+            token: Bridge authentication token. If None, the token is loaded
+                from the environment or the well-known token file path.
         """
         self._host = host
         self._port = port
         self._timeout = timeout
+        self._token = token if token is not None else auth.load_bridge_token()
         self._proxy: xmlrpc.client.ServerProxy | None = None
         self._connected = False
 
@@ -76,6 +130,10 @@ class XmlRpcBridge(FreecadBridge):
     def _server_url(self) -> str:
         """Get the XML-RPC server URL."""
         return f"http://{self._host}:{self._port}"
+
+    def _create_proxy(self) -> xmlrpc.client.ServerProxy:
+        """Create a raw XML-RPC proxy to the server."""
+        return xmlrpc.client.ServerProxy(self._server_url, allow_none=True)
 
     async def connect(self) -> None:
         """Establish connection to FreeCAD XML-RPC server.
@@ -87,10 +145,7 @@ class XmlRpcBridge(FreecadBridge):
         try:
             self._proxy = await loop.run_in_executor(
                 None,
-                lambda: xmlrpc.client.ServerProxy(
-                    self._server_url,
-                    allow_none=True,
-                ),
+                self._create_proxy,
             )
             # Test connection with a ping
             await self.ping()
@@ -171,15 +226,11 @@ The FreeCAD Robust MCP Bridge server is not running. To fix this:
         start = time.perf_counter()
 
         try:
-            # Try standard system.listMethods or a simple execute
-            if self._proxy is None:
-                msg = "Not connected"
-                raise ConnectionError(msg)
             proxy = self._proxy  # Local reference for lambda
             await asyncio.wait_for(
                 loop.run_in_executor(
                     None,
-                    lambda: proxy.execute("_result_ = True"),
+                    lambda: proxy.ping(),
                 ),
                 timeout=self._timeout,
             )
@@ -260,7 +311,7 @@ The FreeCAD Robust MCP Bridge server is not running. To fix this:
             result = await asyncio.wait_for(
                 loop.run_in_executor(
                     None,
-                    lambda: proxy.execute(code),
+                    lambda: proxy.execute(code, self._token),
                 ),
                 timeout=timeout_ms / 1000,
             )
@@ -729,7 +780,19 @@ elif view_type_str == "Right":
 with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
     temp_path = f.name
 
+# Flush pending paint events and frame the geometry, otherwise the grab
+# can race the renderer and produce an image with no model in it.
+FreeCADGui.updateGui()
+_saved_camera = view.getCamera()
+view.fitAll()
+FreeCADGui.updateGui()
+
 view.saveImage(temp_path, {width}, {height}, "Current")
+
+# Restore the camera so a read-only screenshot does not move the user's
+# view, and so zoom/camera tools stay observable across captures.
+view.setCamera(_saved_camera)
+FreeCADGui.updateGui()
 
 with open(temp_path, "rb") as f:
     image_data = base64.b64encode(f.read()).decode("utf-8")

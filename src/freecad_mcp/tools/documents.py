@@ -7,6 +7,9 @@ creating, opening, saving, closing, and listing documents.
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freecad_mcp.config import get_config
+from freecad_mcp.utils.paths import validate_workspace_path
+
 
 def register_document_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> None:
     """Register document-related tools with the Robust MCP Server.
@@ -112,6 +115,13 @@ def register_document_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) 
             FileNotFoundError: If the file doesn't exist.
             ValueError: If the file is not a valid FreeCAD document.
         """
+        config = get_config()
+        validate_workspace_path(
+            path,
+            allowed_extensions={".fcstd"},
+            must_exist=True,
+            workspace_root=config.workspace_root,
+        )
         bridge = await get_bridge()
         doc = await bridge.open_document(path)
         return {
@@ -141,6 +151,14 @@ def register_document_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) 
         Raises:
             ValueError: If document not found or no path specified for new doc.
         """
+        config = get_config()
+        if path is not None:
+            validate_workspace_path(
+                path,
+                allowed_extensions={".fcstd"},
+                must_exist=False,
+                workspace_root=config.workspace_root,
+            )
         bridge = await get_bridge()
         saved_path = await bridge.save_document(doc_name, path)
         return {

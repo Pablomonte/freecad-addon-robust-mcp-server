@@ -5,8 +5,11 @@ capturing screenshots. Based on learnings from neka-nat which
 has excellent screenshot handling with view type detection.
 """
 
+import base64
 from collections.abc import Awaitable, Callable
 from typing import Any
+
+from mcp.server.mcpserver import Image
 
 
 def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> None:
@@ -23,10 +26,10 @@ def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> N
         width: int = 800,
         height: int = 600,
         doc_name: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Image:
         """Capture a screenshot of the FreeCAD 3D view.
 
-        Requires GUI mode - will return an error in headless mode.
+        Requires GUI mode - will raise an error in headless mode.
 
         Args:
             view_angle: View angle to set before capture. Options:
@@ -43,13 +46,11 @@ def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> N
             doc_name: Document to capture. Uses active document if None.
 
         Returns:
-            Dictionary with screenshot result:
-                - success: Whether capture was successful
-                - data: Base64-encoded PNG image data (if success)
-                - format: Image format ("png")
-                - width: Actual image width
-                - height: Actual image height
-                - error: Error message (if not success)
+            An MCP Image containing the PNG screenshot.
+
+        Raises:
+            ValueError: If the view angle is invalid or the screenshot cannot be
+                captured (e.g., headless mode).
         """
         from freecad_mcp.bridge.base import ViewAngle
 
@@ -66,10 +67,9 @@ def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> N
         }
 
         if view_angle not in angle_map:
-            return {
-                "success": False,
-                "error": f"Invalid view_angle: {view_angle}. Options: {list(angle_map.keys())}",
-            }
+            raise ValueError(
+                f"Invalid view_angle: {view_angle}. Options: {list(angle_map.keys())}"
+            )
 
         bridge = await get_bridge()
         result = await bridge.get_screenshot(
@@ -79,14 +79,13 @@ def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> N
             doc_name=doc_name,
         )
 
-        return {
-            "success": result.success,
-            "data": result.data,
-            "format": result.format,
-            "width": result.width,
-            "height": result.height,
-            "error": result.error,
-        }
+        if not result.success:
+            raise ValueError(result.error or "Screenshot capture failed")
+
+        return Image(
+            data=base64.b64decode(result.data),
+            format=result.format,
+        )
 
     @mcp.tool()
     async def set_view_angle(

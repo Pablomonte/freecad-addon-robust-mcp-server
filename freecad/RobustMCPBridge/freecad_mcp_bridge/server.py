@@ -35,6 +35,11 @@ import xmlrpc.server
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Any
 
+try:
+    from . import auth
+except ImportError:
+    import auth
+
 # Global registry of active servers for cleanup on Python exit
 # Uses weak references to avoid preventing garbage collection
 _activeServers: weakref.WeakSet[FreecadMCPPlugin] = weakref.WeakSet()
@@ -227,6 +232,9 @@ class FreecadMCPPlugin:
         self._request_count = 0
         self._last_request_time: float | None = None
 
+        # Bridge authentication token (generated on start())
+        self._bridge_token: str | None = None
+
         # Register this server for cleanup on Python exit
         # This prevents crashes when Python's GC tries to clean up QTimer
         # objects during Py_FinalizeEx
@@ -316,6 +324,10 @@ class FreecadMCPPlugin:
             return
 
         self._running = True
+
+        # Generate or load the bridge authentication token. This is done once
+        # at start time so clients can read it from the well-known file path.
+        self._bridge_token = auth.ensure_bridge_token()
 
         # Print instance ID to stderr only for test automation (when env var is set).
         # This avoids red error text in FreeCAD's console during normal use.
@@ -642,6 +654,17 @@ class FreecadMCPPlugin:
         self._request_count += 1
         self._last_request_time = time.time()
 
+    def _verify_bridge_token(self, token: Any) -> bool:
+        """Verify a client-supplied bridge token.
+
+        Args:
+            token: The token supplied by the client (often from params).
+
+        Returns:
+            True if the token matches the server's token, False otherwise.
+        """
+        return auth.verify_bridge_token(token, self._bridge_token)
+
     # =========================================================================
     # Queue-based Thread Safety (from neka-nat)
     # =========================================================================
@@ -922,6 +945,20 @@ class FreecadMCPPlugin:
                 "result": {"instance_id": self._instance_id},
             }
 
+        # All other methods require a valid bridge token. ping and
+        # get_instance_id are intentionally left open for health checks.
+        token = params.get("token")
+        if not self._verify_bridge_token(token):
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {
+                    "code": -32001,
+                    "message": "Authentication required",
+                    "data": "Provide a valid bridge token in params['token']",
+                },
+            }
+
         # Handle execute via queue
         if method == "execute":
             code = params.get("code", "")
@@ -1050,7 +1087,6 @@ class FreecadMCPPlugin:
             self._xmlrpc_get_instance_id, "get_instance_id"
         )  # type: ignore[arg-type]
         self._xmlrpc_server.register_function(self._xmlrpc_get_view, "get_view")  # type: ignore[arg-type]
-        self._xmlrpc_server.register_introspection_functions()
 
         while self._running:
             try:
@@ -1075,15 +1111,28 @@ class FreecadMCPPlugin:
         """
         return {"instance_id": self._instance_id}
 
-    def _xmlrpc_execute(self, code: str) -> dict[str, Any]:
+    def _xmlrpc_execute(
+        self, code: str, token: str | None = None
+    ) -> dict[str, Any]:
         """XML-RPC execute handler (neka-nat compatible).
 
         Args:
             code: Python code to execute.
+            token: Bridge authentication token. Required when the server has
+                been configured with a token (the default after start()).
 
         Returns:
             Execution result dictionary.
         """
+        if not self._verify_bridge_token(token):
+            return {
+                "success": False,
+                "result": None,
+                "stdout": "",
+                "stderr": "Authentication required: provide a valid bridge token",
+                "execution_time_ms": 0,
+                "error_type": "AuthenticationError",
+            }
         return self._execute_via_queue(code, 30000)
 
     # Valid view types for screenshot capture
@@ -1096,6 +1145,7 @@ class FreecadMCPPlugin:
         width: int = 800,
         height: int = 600,
         view_type: str = "Isometric",
+        token: str | None = None,
     ) -> dict[str, Any]:
         """XML-RPC get_view handler for screenshots (neka-nat compatible).
 
@@ -1103,10 +1153,19 @@ class FreecadMCPPlugin:
             width: Image width.
             height: Image height.
             view_type: View angle type.
+            token: Bridge authentication token. Required when the server has
+                been configured with a token (the default after start()).
 
         Returns:
             Dictionary with base64 image data or error.
         """
+        # Authentication is required for this privileged operation
+        if not self._verify_bridge_token(token):
+            return {
+                "success": False,
+                "error": "Authentication required: provide a valid bridge token",
+            }
+
         # Validate inputs to prevent code injection
         # Type hints don't enforce at runtime, so explicit conversion is needed
         try:

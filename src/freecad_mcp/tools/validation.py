@@ -12,13 +12,17 @@ from typing import Any
 
 
 def register_validation_tools(
-    mcp: Any, get_bridge: Callable[[], Awaitable[Any]]
+    mcp: Any,
+    get_bridge: Callable[[], Awaitable[Any]],
+    *,
+    enable_unsafe_tools: bool = False,
 ) -> None:
     """Register validation-related tools with the Robust MCP Server.
 
     Args:
         mcp: The FastMCP (Robust MCP Server) instance.
         get_bridge: Async function to get the active bridge.
+        enable_unsafe_tools: Whether to register code execution with rollback.
     """
 
     @mcp.tool()
@@ -454,6 +458,191 @@ else:
         }
 
     @mcp.tool()
+    async def check_printability(
+        object_name: str,
+        doc_name: str | None = None,
+        min_wall_thickness: float = 1.0,
+        tessellation_deviation: float = 0.1,
+    ) -> dict[str, Any]:
+        """Check if a FreeCAD object is suitable for 3D printing.
+
+        This tool analyzes a solid shape for common 3D-printability issues:
+        whether it is a closed, watertight manifold, the number of solids and
+        shells, mesh-based self-intersections and non-manifold geometry, and a
+        conservative wall-thickness estimate.
+
+        Use this before exporting to STL/STEP to catch geometry that would fail
+        in slicing or printing workflows.
+
+        Args:
+            object_name: Name of the object to analyze.
+            doc_name: Document containing the object. Uses active document if None.
+            min_wall_thickness: Minimum wall thickness in mm (default 1.0).
+            tessellation_deviation: Tessellation tolerance for mesh analysis
+                (default 0.1).
+
+        Returns:
+            Dictionary containing:
+                - is_valid: True if the shape is valid and watertight
+                - is_watertight: True if the shape is a single closed shell
+                - solids: Number of solids in the shape
+                - shells: Number of shells in the shape
+                - volume: Shape volume
+                - bounding_box: Bounding box dimensions
+                - mesh_stats: Mesh analysis statistics
+                - wall_thickness_estimate: Conservative wall thickness estimate
+                - min_wall_thickness: The threshold used
+                - warnings: List of warnings
+        """
+        bridge = await get_bridge()
+
+        code = f"""
+import FreeCAD
+import Part
+
+doc_name = {doc_name!r}
+object_name = {object_name!r}
+min_wall_thickness = {min_wall_thickness!r}
+tessellation_deviation = {tessellation_deviation!r}
+
+if doc_name:
+    doc = FreeCAD.getDocument(doc_name)
+else:
+    doc = FreeCAD.ActiveDocument
+
+if doc is None:
+    _result_ = {{
+        "is_valid": False,
+        "is_watertight": False,
+        "solids": 0,
+        "shells": 0,
+        "volume": None,
+        "bounding_box": None,
+        "mesh_stats": None,
+        "wall_thickness_estimate": None,
+        "min_wall_thickness": min_wall_thickness,
+        "warnings": ["No active document found"]
+    }}
+else:
+    obj = doc.getObject(object_name)
+    if obj is None:
+        _result_ = {{
+            "is_valid": False,
+            "is_watertight": False,
+            "solids": 0,
+            "shells": 0,
+            "volume": None,
+            "bounding_box": None,
+            "mesh_stats": None,
+            "wall_thickness_estimate": None,
+            "min_wall_thickness": min_wall_thickness,
+            "warnings": ["Object '" + object_name + "' not found in document '" + doc.Name + "'"]
+        }}
+    elif not (hasattr(obj, 'Shape') and obj.Shape):
+        _result_ = {{
+            "is_valid": False,
+            "is_watertight": False,
+            "solids": 0,
+            "shells": 0,
+            "volume": None,
+            "bounding_box": None,
+            "mesh_stats": None,
+            "wall_thickness_estimate": None,
+            "min_wall_thickness": min_wall_thickness,
+            "warnings": ["Object '" + object_name + "' has no shape"]
+        }}
+    else:
+        shape = obj.Shape
+        valid = bool(shape.isValid())
+        solids = len(shape.Solids) if hasattr(shape, 'Solids') else (1 if valid else 0)
+        shells = len(shape.Shells) if hasattr(shape, 'Shells') else 0
+        is_watertight = valid
+        if hasattr(shape, 'isClosed'):
+            is_watertight = is_watertight and bool(shape.isClosed())
+        if hasattr(shape, 'Shells'):
+            is_watertight = is_watertight and len(shape.Shells) <= 1
+        volume = getattr(shape, 'Volume', None)
+        bb = shape.BoundBox
+        bounding_box = {{
+            "x_min": bb.XMin,
+            "y_min": bb.YMin,
+            "z_min": bb.ZMin,
+            "x_max": bb.XMax,
+            "y_max": bb.YMax,
+            "z_max": bb.ZMax,
+            "x_length": bb.XLength,
+            "y_length": bb.YLength,
+            "z_length": bb.ZLength,
+            "diagonal": bb.DiagonalLength
+        }}
+        wall_thickness_estimate = min(bb.XLength, bb.YLength, bb.ZLength)
+        warnings = []
+        if wall_thickness_estimate < min_wall_thickness:
+            warnings.append(
+                "Minimum dimension/wall thickness estimate (" + str(round(wall_thickness_estimate, 4)) + " mm) is below threshold of " + str(min_wall_thickness) + " mm"
+            )
+        mesh_stats = None
+        try:
+            import Mesh
+            try:
+                mesh = Mesh.Mesh(shape.tessellate(tessellation_deviation))
+            except Exception:
+                mesh = Mesh.Mesh(shape)
+            components = mesh.CountComponents if hasattr(mesh, 'CountComponents') else None
+            mesh_stats = {{
+                "triangles": mesh.CountFacets,
+                "edges": mesh.CountEdges,
+                "components": components,
+                "non_manifold": bool(mesh.hasNonManifolds()) if hasattr(mesh, 'hasNonManifolds') else None,
+                "self_intersections": bool(mesh.hasSelfIntersections()) if hasattr(mesh, 'hasSelfIntersections') else None,
+                "is_solid": bool(mesh.isSolid()) if hasattr(mesh, 'isSolid') else None
+            }}
+            if mesh_stats["is_solid"] is False:
+                is_watertight = False
+                warnings.append("Mesh is not solid (has holes or open boundaries)")
+            if mesh_stats["self_intersections"]:
+                warnings.append("Mesh has self-intersections")
+            if mesh_stats["non_manifold"]:
+                warnings.append("Mesh has non-manifold geometry")
+        except Exception as e:
+            warnings.append("Mesh analysis unavailable: " + str(e))
+        is_valid = valid and is_watertight
+        _result_ = {{
+            "is_valid": is_valid,
+            "is_watertight": is_watertight,
+            "solids": solids,
+            "shells": shells,
+            "volume": volume,
+            "bounding_box": bounding_box,
+            "mesh_stats": mesh_stats,
+            "wall_thickness_estimate": wall_thickness_estimate,
+            "min_wall_thickness": min_wall_thickness,
+            "warnings": warnings
+        }}
+"""
+        result = await bridge.execute_python(code)
+        if result.success and result.result:
+            return result.result
+        return {
+            "is_valid": False,
+            "is_watertight": False,
+            "solids": 0,
+            "shells": 0,
+            "volume": None,
+            "bounding_box": None,
+            "mesh_stats": None,
+            "wall_thickness_estimate": None,
+            "min_wall_thickness": min_wall_thickness,
+            "warnings": [result.error_traceback or "Printability check failed"],
+        }
+
+    def unsafe_tool(func: Any) -> Any:
+        """Register an unsafe tool only after an explicit server opt-in."""
+        if enable_unsafe_tools:
+            return mcp.tool()(func)
+        return func
+
+    @unsafe_tool
     async def safe_execute(
         code: str,
         doc_name: str | None = None,

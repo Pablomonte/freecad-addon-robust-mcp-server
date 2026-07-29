@@ -11,22 +11,65 @@ Prompt Categories:
     - Troubleshooting: Common issues and solutions
 """
 
+import functools
+import re
 from typing import Any
 
 
-def register_prompts(mcp: Any, get_bridge: Any) -> None:  # noqa: ARG001
+def register_prompts(
+    mcp: Any,
+    get_bridge: Any,  # noqa: ARG001
+    *,
+    enable_unsafe_tools: bool = False,
+) -> None:
     """Register FreeCAD prompts with the Robust MCP Server.
 
     Args:
         mcp: The FastMCP (Robust MCP Server) instance.
         get_bridge: Async function to get the active bridge (unused but kept
             for interface consistency with other register functions).
+        enable_unsafe_tools: Whether arbitrary Python execution and macro tools
+            are exposed. When False, unsafe tools are omitted from prompt text.
     """
+    _UNSAFE_TOOL_NAMES = frozenset(
+        {
+            "execute_python",
+            "safe_execute",
+            "list_macros",
+            "run_macro",
+            "create_macro",
+            "read_macro",
+            "delete_macro",
+            "create_macro_from_template",
+        }
+    )
+    _UNSAFE_RE = re.compile(
+        r"\b(" + "|".join(re.escape(name) for name in _UNSAFE_TOOL_NAMES) + r")\b"
+    )
+
+    def _sanitize_lines(text: str) -> str:
+        """Remove lines that reference tools hidden in the safe profile."""
+        return "\n".join(
+            line for line in text.splitlines() if not _UNSAFE_RE.search(line)
+        )
+
+    def _conditional_sanitize(func: Any) -> Any:
+        """Return a sanitized wrapper when unsafe tools are disabled."""
+        if enable_unsafe_tools:
+            return func
+
+        @functools.wraps(func)
+        async def wrapper(*args: Any, **kwargs: Any) -> str:
+            return _sanitize_lines(await func(*args, **kwargs))
+
+        return wrapper
+
     # =========================================================================
     # Session Initialization Prompt (RECOMMENDED: Auto-load on connection)
     # =========================================================================
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def freecad_startup() -> str:
         """Essential startup guidance for AI assistants.
 
@@ -134,6 +177,7 @@ Or read the full `freecad://best-practices` resource for comprehensive documenta
     # =========================================================================
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def freecad_guidance(task_type: str = "general") -> str:
         """Get AI guidance for specific FreeCAD task types.
 
@@ -478,6 +522,7 @@ safe_execute(
     # =========================================================================
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def design_part(
         description: str,
         units: str = "mm",
@@ -538,6 +583,7 @@ All dimensions should be specified in **{units}**.
 """
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def create_sketch_guide(
         shape_type: str = "rectangle",
         plane: str = "XY",
@@ -587,6 +633,7 @@ The sketch can then be:
 """
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def boolean_operations_guide() -> str:
         """Guide for performing boolean operations on shapes.
 
@@ -644,6 +691,7 @@ boolean_operation(
     # =========================================================================
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def export_guide(target_format: str = "STEP") -> str:
         """Guide for exporting FreeCAD models to various formats.
 
@@ -718,6 +766,7 @@ Use the `{info["tool"]}` tool with parameters:
 """
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def import_guide(source_format: str = "STEP") -> str:
         """Guide for importing models into FreeCAD.
 
@@ -775,6 +824,7 @@ Use the `{info["tool"]}` tool:
     # =========================================================================
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def analyze_shape() -> str:
         """Guide for analyzing shape geometry and properties.
 
@@ -844,6 +894,7 @@ _result_ = {
 """
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def debug_model() -> str:
         """Guide for debugging FreeCAD model issues.
 
@@ -916,7 +967,6 @@ get_screenshot()  # Force view update
     # Macro Development Prompts
     # =========================================================================
 
-    @mcp.prompt()
     async def macro_development() -> str:
         """Guide for developing FreeCAD macros.
 
@@ -992,6 +1042,7 @@ run_macro("MacroName")
 """
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def python_api_reference() -> str:
         """Quick reference for common FreeCAD Python API operations.
 
@@ -1105,6 +1156,7 @@ p.Rotation = FreeCAD.Rotation(FreeCAD.Vector(0, 0, 1), 45)
     # =========================================================================
 
     @mcp.prompt()
+    @_conditional_sanitize
     async def troubleshooting() -> str:
         """General troubleshooting guide for FreeCAD Robust MCP.
 
@@ -1182,3 +1234,6 @@ fit_all()
 2. Inspect problematic objects: `inspect_object()`
 3. Verify document state: `list_documents()`, `list_objects()`
 """
+
+    if enable_unsafe_tools:
+        mcp.prompt()(macro_development)

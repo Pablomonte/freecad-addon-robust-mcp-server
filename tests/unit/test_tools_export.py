@@ -302,3 +302,52 @@ class TestExportTools:
 
         assert result["success"] is True
         assert result["document"] == "MyDoc"
+
+    @pytest.mark.asyncio
+    async def test_import_iges(self, register_tools, mock_bridge):
+        """import_iges should import IGES files via execute_python."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True,
+                result={
+                    "success": True,
+                    "document": "Imported",
+                    "objects": ["Part001"],
+                },
+                stdout="",
+                stderr="",
+                execution_time_ms=100.0,
+            )
+        )
+
+        import_iges = register_tools["import_iges"]
+        result = await import_iges(file_path="/tmp/input.iges")
+
+        assert result["success"] is True
+        assert result["document"] == "Imported"
+        assert result["objects"] == ["Part001"]
+        mock_bridge.execute_python.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_import_iges_into_document(self, register_tools, mock_bridge):
+        """import_iges should import into a specified document."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True,
+                result={
+                    "success": True,
+                    "document": "MyDoc",
+                    "objects": ["ImportedPart"],
+                },
+                stdout="",
+                stderr="",
+                execution_time_ms=90.0,
+            )
+        )
+
+        import_iges = register_tools["import_iges"]
+        result = await import_iges(file_path="/tmp/part.igs", doc_name="MyDoc")
+
+        assert result["success"] is True
+        assert result["document"] == "MyDoc"
+        assert result["objects"] == ["ImportedPart"]
