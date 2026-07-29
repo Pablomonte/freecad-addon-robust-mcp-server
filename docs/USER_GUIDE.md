@@ -388,7 +388,10 @@ For manufacturing or 3D printing:
 
 ### 8. Use the execute_python Tool for Advanced Operations
 
-For operations not covered by the standard tools, Claude can execute custom Python:
+This unsafe tool is hidden by default because it executes unsandboxed host code.
+Enable `FREECAD_ENABLE_UNSAFE_TOOLS=true` only for trusted clients in an isolated
+environment. For operations not covered by standard tools, it can execute custom
+Python:
 
 ```text
 "Calculate the volume and center of mass of the part"
@@ -435,6 +438,112 @@ Instead of creating many individual features:
 
 ---
 
+## Programmatic Bridge Access
+
+For scripts or custom MCP clients, you can talk directly to the FreeCAD bridge
+without going through the MCP server. The bridge speaks XML-RPC (default port
+`9875`) and JSON-RPC over a socket (default port `9876`). All privileged calls
+require the per-session token.
+
+### Read the bridge token
+
+```python
+from freecad_mcp.bridge.auth import load_bridge_token
+
+token = load_bridge_token()  # reads FREECAD_BRIDGE_TOKEN or the token file
+```
+
+### Low-level XML-RPC example
+
+```python
+import xmlrpc.client
+
+url = "http://localhost:9875"
+token = "my-session-token"  # or load_bridge_token()
+server = xmlrpc.client.ServerProxy(url, allow_none=True)
+
+# Health checks (no token required)
+print(server.ping())
+print(server.get_instance_id())
+
+# Execute Python in FreeCAD (token required)
+code = """
+import FreeCAD as App
+doc = App.newDocument("ScriptDoc")
+box = doc.addObject("Part::Box", "Box")
+box.Length = 40
+box.Width = 20
+box.Height = 10
+doc.recompute()
+_result_ = {"doc": doc.Name, "box": box.Name}
+"""
+print(server.execute(code, token))
+```
+
+### High-level Python bridge client
+
+```python
+import asyncio
+from freecad_mcp.bridge.xmlrpc import XmlRpcBridge
+from freecad_mcp.bridge.base import ViewAngle
+
+async def main():
+    bridge = XmlRpcBridge(
+        host="localhost",
+        port=9875,
+        # token is read automatically from the token file if not provided
+        token="my-session-token",
+    )
+    await bridge.connect()
+
+    # Create a document and box through the bridge
+    result = await bridge.execute_python("""
+import FreeCAD as App
+doc = App.newDocument("BridgeDoc")
+box = doc.addObject("Part::Box", "Box")
+box.Length = 40
+box.Width = 20
+box.Height = 10
+doc.recompute()
+_result_ = {"doc": doc.Name, "box": box.Name}
+""")
+    print(result)
+
+    # Capture a screenshot (GUI mode only)
+    screenshot = await bridge.get_screenshot(
+        width=800,
+        height=600,
+        view_angle=ViewAngle.ISOMETRIC,  # must be a ViewAngle enum, not a string
+    )
+    if screenshot.success:
+        with open("screenshot.png", "wb") as f:
+            import base64
+            f.write(base64.b64decode(screenshot.data))
+
+    await bridge.disconnect()
+
+asyncio.run(main())
+```
+
+---
+
+## Screenshot Details
+
+The MCP tool `get_screenshot` is the recommended way to capture the 3D view. It:
+
+1. Sets the requested view angle.
+2. Calls `fitAll()` so the geometry is framed in the image.
+3. Calls `updateGui()` to flush pending render events.
+4. Restores the previous camera so the user's view is not moved.
+5. Returns the image as an MCP `Image` object (PNG).
+
+The raw XML-RPC bridge endpoint `get_view(width, height, view_type, token)` only
+sets the angle and takes the image. **It does not frame the geometry**, which
+usually produces an empty or background-only screenshot. If you use the low-level
+endpoint, call `fitAll()` and `updateGui()` yourself before capturing.
+
+---
+
 ## Troubleshooting
 
 ### "GUI not available" Error
@@ -475,6 +584,36 @@ If the MCP bridge isn't responding:
 1. Check FreeCAD is running with the bridge started
 1. Verify ports 9875 (XML-RPC) and 9876 (socket) are available
 1. Restart FreeCAD with `just freecad::run-gui` or `just freecad::run-headless`
+
+### Authentication Errors
+
+If you see `AuthenticationError` or `Authentication required: provide a valid bridge token`:
+
+1. Make sure the MCP server and the FreeCAD bridge share the same token. The
+   bridge writes it to `~/.config/freecad-mcp/bridge-token` by default; the
+   server reads it automatically.
+1. If you started the bridge manually with a custom `FREECAD_BRIDGE_TOKEN`, set
+   the same value in the environment where `freecad-mcp` runs (or point
+   `FREECAD_BRIDGE_TOKEN_FILE` to the same file).
+1. `ping` and `get_instance_id` work without a token; `execute` and `get_view` do not.
+
+### Screenshot is Blank or Missing Geometry
+
+In GUI mode, if `get_screenshot` succeeds but the image is empty:
+
+1. Use the MCP tool `get_screenshot` rather than the raw XML-RPC `get_view`.
+   `get_screenshot` calls `fitAll()` automatically; `get_view` does not.
+1. Ensure the active document contains visible objects and has been recomputed.
+1. If calling the bridge directly, include `fitAll()` and `updateGui()` before
+   `saveImage()`.
+
+### FreeCAD Process Stays Running After Shutdown
+
+When started from the command line, FreeCAD may leave a background process if the
+bridge is killed abruptly. Check with `pgrep -f freecad` and terminate the
+process if it is no longer needed. The integration test
+`tests/integration/test_e2e_gui_screenshot.py` always terminates the process it
+starts.
 
 ---
 

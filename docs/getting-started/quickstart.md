@@ -33,6 +33,30 @@ FreeCADCmd ~/.local/share/FreeCAD/Mod/freecad/RobustMCPBridge/freecad_mcp_bridge
 just freecad::run-headless
 ```
 
+### Option C: Manual Startup from Source or AppImage
+
+Use this when you want full control over ports, token, or the FreeCAD binary
+(e.g. an extracted AppImage):
+
+```bash
+export FREECAD_BRIDGE_TOKEN="my-session-token"
+export FREECAD_BRIDGE_TOKEN_FILE="$HOME/.config/freecad-mcp/my-session-token"
+export FREECAD_MCP_TESTING=1
+export FREECAD_XMLRPC_PORT=9875
+export FREECAD_SOCKET_PORT=9876
+
+mkdir -p "$HOME/.config/freecad-mcp"
+echo "$FREECAD_BRIDGE_TOKEN" > "$FREECAD_BRIDGE_TOKEN_FILE"
+
+# GUI mode (screenshots available)
+~/freecad-appimage/squashfs-root/usr/bin/freecad \
+  freecad/RobustMCPBridge/freecad_mcp_bridge/startup_bridge.py
+
+# Headless mode (no screenshots)
+# ~/freecad-appimage/squashfs-root/usr/bin/freecadcmd \
+#   freecad/RobustMCPBridge/freecad_mcp_bridge/blocking_bridge.py
+```
+
 ---
 
 ## Step 2: Connect Your AI Assistant
@@ -44,6 +68,13 @@ With FreeCAD and the MCP server configured, open your AI assistant (Claude Code,
 ```
 
 The AI should respond with information about the connection mode, FreeCAD version, and whether GUI is available.
+
+!!! tip "Manual startup: share the token with the server"
+    When starting the bridge manually, the MCP server process needs the same
+    token. Either let it read the default `~/.config/freecad-mcp/bridge-token`
+    file, or export `FREECAD_BRIDGE_TOKEN` in the environment where you run
+    `freecad-mcp`. Without the token, privileged calls such as creating objects
+    or capturing screenshots will be rejected with an authentication error.
 
 ---
 
@@ -76,7 +107,7 @@ Try these example prompts with your AI assistant:
 
 ## Step 4: Explore Available Tools
 
-The MCP server provides 150+ tools organized into categories:
+The MCP server provides 144 tools by default, organized into categories.
 
 | Category   | Examples                                             |
 | ---------- | ---------------------------------------------------- |

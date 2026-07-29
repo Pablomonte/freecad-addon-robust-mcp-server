@@ -2,6 +2,10 @@
 
 This document provides a comprehensive reference for all MCP tools available in the FreeCAD Robust MCP Server.
 
+> **Unsafe tools are disabled by default.** `execute_python`, `safe_execute`,
+> and the six macro tools are not sandboxed. They are only registered when
+> `FREECAD_ENABLE_UNSAFE_TOOLS=true`.
+
 ---
 
 ## Overview
@@ -25,7 +29,7 @@ The FreeCAD Robust MCP Server exposes tools organized into the following categor
 
 Tools for executing Python code and getting system information.
 
-### execute_python
+### execute_python (unsafe, opt-in)
 
 Execute arbitrary Python code in FreeCAD's context.
 
@@ -859,10 +863,20 @@ get_screenshot(
     width: int = 800,
     height: int = 600,
     doc_name: str | None = None
-) -> dict  # Returns base64-encoded PNG
+) -> Image  # MCP ImageContent with PNG data
 ```
 
 **View angles:** `Isometric`, `Front`, `Back`, `Top`, `Bottom`, `Left`, `Right`, `FitAll`
+
+**Notes:**
+
+- The tool automatically frames all visible objects with `fitAll()` and flushes
+  the render pipeline before capturing, so the image contains the geometry.
+- The camera is restored after the capture so the user's view does not move.
+- For raw XML-RPC usage, see the low-level `get_view` endpoint described in the
+  [User Guide](../USER_GUIDE.md#screenshot-details). That endpoint does **not**
+  frame geometry and usually produces a blank image unless you call `fitAll()`
+  manually.
 
 ### View Control
 

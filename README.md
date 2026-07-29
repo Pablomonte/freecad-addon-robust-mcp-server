@@ -54,7 +54,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
       - [View & Display (11 tools)](#view--display-11-tools)
       - [Undo/Redo (3 tools)](#undoredo-3-tools)
       - [Export/Import (7 tools)](#exportimport-7-tools)
-      - [Macro Management (6 tools)](#macro-management-6-tools)
+      - [Macro Management (6 unsafe, opt-in tools)](#macro-management-6-unsafe-opt-in-tools)
       - [Parts Library (2 tools)](#parts-library-2-tools)
   - [For Developers](#for-developers)
   - [Robust MCP Server Development](#robust-mcp-server-development)
@@ -83,10 +83,10 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 
 ## Features
 
-- **150+ MCP Tools**: Comprehensive CAD operations including primitives, PartDesign, booleans, export
+- **144 tools by default**: Comprehensive CAD operations including primitives, PartDesign, booleans, and export
 - **Multiple Connection Modes**: XML-RPC (recommended), JSON-RPC socket, or embedded
 - **GUI & Headless Support**: Full modeling in headless mode, plus screenshots/colors in GUI mode
-- **Macro Development**: Create, edit, run, and template FreeCAD macros via MCP
+- **Opt-in unsafe tools**: Arbitrary Python execution and macro management are hidden unless explicitly enabled
 
 ## Installation Requirements / Dependencies
 
@@ -107,6 +107,7 @@ This section covers installation and usage for end users who want to use the Rob
 | [Docker Hub](https://hub.docker.com/r/spkane/freecad-robust-mcp)                      | Pre-built Docker images for easy deployment   |
 | [PyPI](https://pypi.org/project/freecad-robust-mcp/)                                  | Python package for pip installation           |
 | [GitHub Releases](https://github.com/spkane/freecad-addon-robust-mcp-server/releases) | Release archives and changelogs               |
+| [Hardening spike](docs/HARDENING_SPIKE.md)                                            | Adoption evidence and remaining release gates |
 
 ## Robust MCP Server
 
@@ -165,7 +166,25 @@ just docker::build-multi  # Build multi-arch (amd64 + arm64)
 | `FREECAD_SOCKET_HOST` | Socket/XML-RPC server hostname                       | `localhost` |
 | `FREECAD_SOCKET_PORT` | JSON-RPC socket server port                          | `9876`      |
 | `FREECAD_XMLRPC_PORT` | XML-RPC server port                                  | `9875`      |
+| `FREECAD_HTTP_HOST`   | HTTP transport bind address                          | `127.0.0.1` |
+| `FREECAD_HTTP_PORT`   | HTTP transport port                                  | `8000`      |
 | `FREECAD_TIMEOUT_MS`  | Execution timeout in ms                              | `30000`     |
+| `FREECAD_ENABLE_UNSAFE_TOOLS` | Expose arbitrary Python and macro tools    | `false`     |
+
+#### Security boundary
+
+The default tool set excludes `execute_python`, `safe_execute`, and all six macro
+tools because they can execute or persist arbitrary code on the FreeCAD host.
+They are not sandboxed. Enable them only in an isolated, trusted environment:
+
+```bash
+FREECAD_ENABLE_UNSAFE_TOOLS=true freecad-mcp
+```
+
+This expands the registry from 144 to 152 tools. Loopback binding reduces network
+exposure, but it is not an authentication boundary against other local processes.
+Binding HTTP to a non-loopback address is an explicit deployment decision and
+requires an authentication/reverse-proxy boundary.
 
 #### Connection Modes
 
@@ -347,13 +366,15 @@ FREECAD_MODE=embedded freecad-mcp
 
 ### Available Tools
 
-The Robust MCP Server provides **150+ tools** organized into categories. Tools marked with **GUI** require FreeCAD to be running in GUI mode; they will return an error in headless mode.
+The Robust MCP Server provides **144 tools by default**, or 152 when unsafe tools
+are explicitly enabled. Tools marked with **GUI** require FreeCAD to be running
+in GUI mode; they will return an error in headless mode.
 
 #### Execution & Debugging (5 tools)
 
 | Tool                         | Description                                                   | Mode |
 | ---------------------------- | ------------------------------------------------------------- | ---- |
-| `execute_python`             | Execute arbitrary Python code in FreeCAD's context            | All  |
+| `execute_python` (unsafe, opt-in) | Execute arbitrary Python code in FreeCAD's context       | All  |
 | `get_freecad_version`        | Get FreeCAD version, build date, and Python version           | All  |
 | `get_connection_status`      | Check MCP bridge connection status and latency                | All  |
 | `get_console_output`         | Get recent FreeCAD console output (up to N lines)             | All  |
@@ -467,7 +488,9 @@ The Robust MCP Server provides **150+ tools** organized into categories. Tools m
 | `import_step` | Import a STEP file                         | All  |
 | `import_stl`  | Import an STL file as mesh                 | All  |
 
-#### Macro Management (6 tools)
+#### Macro Management (6 unsafe, opt-in tools)
+
+These tools are hidden unless `FREECAD_ENABLE_UNSAFE_TOOLS=true`.
 
 | Tool                         | Description                                    | Mode |
 | ---------------------------- | ---------------------------------------------- | ---- |

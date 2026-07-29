@@ -2,6 +2,11 @@
 
 The MCP server provides tools for working with FreeCAD macros programmatically.
 
+!!! danger "Disabled by default"
+    Macro tools can persist and execute arbitrary code on the FreeCAD host.
+    They are not sandboxed and are only registered when
+    `FREECAD_ENABLE_UNSAFE_TOOLS=true`.
+
 ---
 
 ## Available Tools

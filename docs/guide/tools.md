@@ -1,6 +1,14 @@
 # Tools Reference
 
-The FreeCAD Robust MCP Server provides 150+ tools for CAD operations. This page provides a quick reference organized by category.
+The FreeCAD Robust MCP Server provides 144 tools by default and 152 with the
+unsafe tool set explicitly enabled. This page provides a quick reference
+organized by category.
+
+!!! warning "Unsafe tools"
+    `execute_python`, `safe_execute`, and all six macro tools are hidden by
+    default because they can execute or persist arbitrary host code. They are
+    not sandboxed. Set `FREECAD_ENABLE_UNSAFE_TOOLS=true` only for a trusted,
+    isolated environment.
 
 !!! tip "Transaction Support"
     All MCP operations are wrapped in FreeCAD transactions for undo support. After any operation, you can use `undo` to revert changes. This makes it safe for AI agents to experiment and recover from mistakes.
@@ -35,7 +43,7 @@ For detailed documentation including parameters and examples, see [MCP Tools Ref
 
 | Tool                         | Description                                |
 | ---------------------------- | ------------------------------------------ |
-| `execute_python`             | Execute arbitrary Python in FreeCAD        |
+| `execute_python` (opt-in)    | Execute arbitrary Python in FreeCAD        |
 | `get_freecad_version`        | Get FreeCAD version and build info         |
 | `get_connection_status`      | Check MCP bridge connection                |
 | `get_console_output`         | Get recent console output                  |
@@ -357,7 +365,7 @@ Tools for checking object and document health, with automatic recovery.
 | `validate_object`   | Check shape validity, error states, recompute     |
 | `validate_document` | Check all objects in document, return summary     |
 | `undo_if_invalid`   | Validate and auto-undo if invalid objects exist   |
-| `safe_execute`      | Execute code with validation and auto-rollback    |
+| `safe_execute` (opt-in) | Execute code with validation and auto-rollback |
 
 !!! tip "Recovery Pattern"
     Use `undo_if_invalid` after complex operations to automatically recover from failures.
@@ -400,6 +408,8 @@ Tools marked with **GUI** only work when FreeCAD is running in GUI mode.
 ---
 
 ## Macro Tools
+
+All macro tools are unsafe and opt-in because they can persist and execute code.
 
 | Tool                         | Description                     |
 | ---------------------------- | ------------------------------- |

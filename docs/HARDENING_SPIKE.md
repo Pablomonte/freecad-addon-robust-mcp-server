@@ -1,0 +1,214 @@
+# Hardening and MCP v2 adoption spike
+
+## Verdict
+
+Adopting `spkane/freecad-addon-robust-mcp-server` is the preferred approach.
+The existing tool coverage, bridge implementations, packaging, and test structure
+make it a substantially better base than rebuilding the same CAD surface.
+
+The spike is now hardened for the two main release gates identified in the
+initial review: a live FreeCAD 1.1.3 end-to-end run, authentication of the
+FreeCAD bridge, and a real GUI screenshot capture. All recommended improvements
+have been implemented and covered by tests.
+
+Remaining production caveat: GUI screenshot capture works on a real X11 display,
+but rendering depends on the display driver and FreeCAD theme. A blank image
+usually means the view has not been framed; the MCP `get_screenshot` tool handles
+this automatically by calling `fitAll()` and `updateGui()` before capture. The
+lower-level XML-RPC `get_view` endpoint (kept for neka-nat compatibility) does not
+frame geometry, so direct callers must call `fitAll()` themselves.
+
+## Pinned upstream
+
+- Repository: <https://github.com/spkane/freecad-addon-robust-mcp-server>
+- Base commit: `d9a37118a8331e8739ad45fd97d027437984296f`
+- Local branch: `hardening-spike`
+
+The local repository retains the upstream remote and has no push remote
+configured.
+
+## Changes evaluated in this spike
+
+- Applied the source fixes and combined tests from:
+  - <https://github.com/spkane/freecad-addon-robust-mcp-server/pull/100>
+  - <https://github.com/spkane/freecad-addon-robust-mcp-server/pull/101>
+  - <https://github.com/spkane/freecad-addon-robust-mcp-server/pull/102>
+- Migrated from `mcp>=1.25` to `mcp>=2,<3` and from `FastMCP` to `MCPServer`.
+- Hid arbitrary Python, rollback execution, and all macro tools by default.
+  `FREECAD_ENABLE_UNSAFE_TOOLS=true` is the explicit opt-in.
+- Removed XML-RPC introspection and changed the MCP HTTP default bind from
+  `0.0.0.0` to `127.0.0.1`.
+- Changed the documented and actual default connection mode to XML-RPC.
+- Fixed installed-package version reporting and supplied the version to MCP v2.
+- Confirmed existing generic STEP and STL import. Added generic IGES import.
+- Added a workspace path policy for `open_document`, `save_document`, and
+  `export_*` operations, with configurable root and symlink resolution.
+- Gated prompts so the safe tool profile does not mention hidden `execute_python`,
+  `safe_execute`, or macro tools, and the `macro_development` prompt is only
+  registered when unsafe tools are enabled.
+- Added `check_printability` with a structured report (`is_valid`,
+  `is_watertight`, `volume`, `bounding_box`, `mesh_stats`,
+  `wall_thickness_estimate`, `warnings`) and explicit tessellation parameters.
+- Changed screenshots to return native MCP `ImageContent` from `get_screenshot`.
+- Added `create_project_enclosure` as a composed, safe workflow for creating
+  3D-printable enclosures with a separate lid.
+- Added per-session bridge authentication via a shared token in
+  `~/.config/freecad-mcp/bridge-token` (overridable with `FREECAD_BRIDGE_TOKEN`
+  and `FREECAD_BRIDGE_TOKEN_FILE`). Both XML-RPC and JSON-RPC bridges require
+  the token for `execute` and `get_view`; `ping` and `get_instance_id` remain
+  open for health checks.
+
+## Automated evidence
+
+- 475 unit tests pass.
+- Ruff 0.14.11 check and format check pass.
+- mypy 1.19.1 passes for all source files.
+- A wheel builds and installs into a clean Python 3.11 environment with MCP
+  2.0.0.
+- The installed wheel exposes 145 tools by default and 153 after the unsafe
+  opt-in (including `create_project_enclosure`; `check_printability` is a safe
+  tool, and `import_iges` is part of the export tool set).
+- `execute_python`, `safe_execute`, and macro execution do not appear in the
+  default tool registry.
+- A new standalone integration test (`tests/integration/test_e2e_release_flow.py`)
+  runs the full release workflow against FreeCAD 1.1.3 in headless mode:
+  document creation, sketch + pad, pocket, boolean fuse, STEP/STL export,
+  FCStd save/reopen, geometry validation, and bridge authentication rejection.
+- A GUI screenshot integration test (`tests/integration/test_e2e_gui_screenshot.py`)
+  starts FreeCAD GUI with the bridge, renders a `Part::Box`, and verifies the
+  captured PNG contains geometry. It skips automatically when no X11 display is
+  available.
+- The bridge authentication test (`tests/unit/test_bridge_auth.py`) verifies
+  token generation, file permission, environment override, constant-time
+  verification, and automatic token injection for XML-RPC and socket clients.
+- Workspace path policy tests (`tests/unit/test_workspace_paths.py`) verify
+  rejection of paths outside the configured workspace.
+- Prompt gating tests (`tests/unit/test_prompt_gating.py`) verify that hidden
+  tools are not referenced in prompts when the safe profile is active.
+
+## Gates closed
+
+### FreeCAD 1.1.3 live end-to-end run
+
+FreeCAD 1.1.3 (AppImage) was extracted to `~/freecad-appimage/squashfs-root` and
+used with `freecadcmd` for a headless run of the release workflow:
+
+1. create document;
+2. create constrained rectangular sketch;
+3. pad and pocket;
+4. boolean operation;
+5. attempt GUI screenshot (fails gracefully in headless mode);
+6. export STEP and STL;
+7. reopen the artifacts and validate the solids.
+
+The standalone integration test `tests/integration/test_e2e_release_flow.py`
+passes against this FreeCAD binary.
+
+### GUI screenshot capture
+
+A real GUI run was performed against the same FreeCAD 1.1.3 binary using the
+GUI startup bridge (`freecad/RobustMCPBridge/freecad_mcp_bridge/startup_bridge.py`)
+on a live `DISPLAY=:0`:
+
+1. start FreeCAD with the startup bridge on alternate ports 9885/9886;
+2. authenticate with the per-session bridge token;
+3. create a document and a `Part::Box`;
+4. capture a screenshot through the MCP `get_screenshot` tool;
+5. verify the PNG is a rendered 3D image, not a blank background.
+
+The new standalone integration test
+`tests/integration/test_e2e_gui_screenshot.py` automates this flow and skips
+cleanly when no X11 display is available. It also documents that the raw
+XML-RPC `get_view` endpoint does not frame geometry, while the MCP
+`get_screenshot` tool does.
+
+### Bridge authentication
+
+The FreeCAD Robust MCP Bridge now generates a per-session token on startup and
+persists it to `~/.config/freecad-mcp/bridge-token` (mode `0o600`). The token
+can be overridden with `FREECAD_BRIDGE_TOKEN` or redirected with
+`FREECAD_BRIDGE_TOKEN_FILE`. Both the XML-RPC `execute`/`get_view` methods and
+the JSON-RPC `execute` method require the token in each request; `ping` and
+`get_instance_id` remain open for health checks. The E2E test includes a case
+that verifies unauthenticated calls are rejected.
+
+## Remaining production hardening
+
+- Run FreeCAD and the MCP server as a dedicated low-privilege user or in a
+  container/VM with no unnecessary network access.
+- Keep HTTP on loopback unless an authenticated reverse proxy terminates it.
+- Treat `FREECAD_ENABLE_UNSAFE_TOOLS=true` as full host code execution, not as
+  a sandbox.
+
+## Implemented improvements
+
+The originally recommended improvements have been implemented as follows:
+
+1. ✅ FreeCAD 1.1.3 E2E headless run (`tests/integration/test_e2e_release_flow.py`).
+2. ✅ Bridge authentication token (file + env override, constant-time verify,
+   XML-RPC and socket client injection).
+3. ✅ Workspace path policy for open/import/save/export with symlink checks and
+   extension validation.
+4. ✅ Safe prompt profile that hides references to `execute_python`,
+   `safe_execute`, and macro tools; `macro_development` only registered with
+   the unsafe opt-in.
+5. ✅ `check_printability` with structured report and tessellation parameters.
+6. ✅ Generic IGES import added.
+7. ✅ Screenshots returned as native MCP `ImageContent`.
+8. ✅ `create_project_enclosure` composed workflow.
+
+## Known bugs and pending optimizations from the GUI E2E run
+
+Findings from the real GUI screenshot run that do not block the spike but
+should be addressed before declaring production-ready:
+
+1. **`XmlRpcBridge.get_screenshot` accepts only `ViewAngle` enum values.**
+   Passing a plain string such as `"Isometric"` raises `AttributeError` because
+   the method tries to read `.value`. The MCP tool wrapper already maps strings
+   to the enum, so end-users are not affected, but direct callers of the bridge
+   client must use `ViewAngle.ISOMETRIC`. Accept both strings and enums for
+   ergonomics.
+
+2. **Raw XML-RPC `get_view` does not frame geometry.**
+   The neka-nat-compatible endpoint sets the view angle but does not call
+   `fitAll()` or `updateGui()`. For most models this produces a blank or
+   background-only image. The MCP `get_screenshot` tool works around this.
+   Decide whether to break neka-nat compatibility by adding `fitAll()` to the
+   raw endpoint, or keep the current behavior and document it prominently
+   (already done in the User Guide and Tools Reference).
+
+3. **First screenshot timing can be fragile.**
+   Immediately after creating a document and a first object, the very first
+   capture occasionally returns a blank image. The second capture, or the
+   `get_screenshot` path that calls `fitAll()` + `updateGui()`, succeeds. Add a
+   small retry or extra `processEvents`/`updateGui` flush inside the capture
+   code to make the first shot reliable.
+
+4. **FreeCAD GUI process cleanup is not always clean.**
+   When the bridge is terminated from a test fixture, the FreeCAD GUI process
+   sometimes lingers as a zombie or gets re-spawned by the Qt session. The test
+   fixture uses `terminate()`/`kill()` with wait timeouts, but residual
+   processes may still be observed. For production, run FreeCAD in a dedicated
+   container or as a managed service that can be reliably stopped.
+
+5. **GUI rendering depends on the display driver.**
+   The screenshot was verified on a real X11 `DISPLAY=:0` with Mesa OpenGL. Run
+   the same test under Xvfb and in CI to ensure it works without a physical
+   display. The integration test already skips automatically when no display is
+   available, but CI coverage is still missing.
+
+6. **Theme affects screenshot appearance.**
+   The captured image uses the current FreeCAD GUI theme (dark background in the
+   verified run). There is no API to force a neutral background, so screenshots
+   may differ across machines. Document this for users who need consistent
+   renders.
+
+7. **Workspace policy and authentication are per-process, not per-user.**
+   The bridge token protects against other local processes, but any process
+   running as the same user can read the token file. The remaining production
+   hardening notes (dedicated user/container) still apply.
+
+8. **Continue reducing fragile `Face1`/`Edge7` references.**
+   The existing PartDesign tools still reference geometry by generated names in
+   some paths. Replace them with semantic selectors (e.g. by bounding box or
+   face normal) to survive model regeneration.

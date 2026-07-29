@@ -13,7 +13,49 @@ Configure the FreeCAD Robust MCP Server using environment variables and MCP clie
 | `FREECAD_SOCKET_HOST` | Socket/XML-RPC server hostname                       | `localhost` |
 | `FREECAD_SOCKET_PORT` | JSON-RPC socket server port                          | `9876`      |
 | `FREECAD_XMLRPC_PORT` | XML-RPC server port                                  | `9875`      |
+| `FREECAD_HTTP_HOST`   | HTTP transport bind address                          | `127.0.0.1` |
+| `FREECAD_HTTP_PORT`   | HTTP transport port                                  | `8000`      |
 | `FREECAD_TIMEOUT_MS`  | Execution timeout in ms                              | `30000`     |
+| `FREECAD_ENABLE_UNSAFE_TOOLS` | Expose arbitrary Python and macro tools    | `false`     |
+| `FREECAD_BRIDGE_TOKEN` | Shared secret token for the FreeCAD bridge session | Generated automatically |
+| `FREECAD_BRIDGE_TOKEN_FILE` | File path containing the bridge token         | `~/.config/freecad-mcp/bridge-token` |
+| `FREECAD_MCP_TESTING` | Print instance IDs to stderr for test automation   | `false`     |
+
+!!! warning "Unsafe tools are disabled by default"
+    `execute_python`, `safe_execute`, and the six macro tools can execute or
+    persist arbitrary code on the FreeCAD host. They are not sandboxed. Enable
+    them only for trusted clients in an isolated environment:
+
+    ```bash
+    export FREECAD_ENABLE_UNSAFE_TOOLS=true
+    ```
+
+    Loopback-only transport reduces network exposure but does not authenticate
+    other processes running as the same user.
+
+    Do not set `FREECAD_HTTP_HOST=0.0.0.0` without an authenticated reverse
+    proxy or equivalent trusted network boundary.
+
+---
+
+## Bridge Authentication Token
+
+When the FreeCAD Robust MCP Bridge starts, it generates a random per-session
+token and writes it to `~/.config/freecad-mcp/bridge-token` (mode `0o600`). The
+MCP server reads this file automatically so you normally do not need to configure
+anything manually.
+
+Override the token for testing or container setups:
+
+```bash
+export FREECAD_BRIDGE_TOKEN="my-fixed-token-for-ci"
+# Optional: write it to a different file
+export FREECAD_BRIDGE_TOKEN_FILE="/run/secrets/freecad-bridge-token"
+```
+
+Both the bridge and the client must share the same token. Calls to privileged
+bridge endpoints (`execute` and `get_view`) are rejected without it. `ping` and
+`get_instance_id` remain open for health checks.
 
 ---
 
@@ -223,6 +265,51 @@ just freecad::run-headless
 
 # Or run directly with FreeCADCmd
 FreeCADCmd ~/.local/share/FreeCAD/Mod/freecad/RobustMCPBridge/freecad_mcp_bridge/blocking_bridge.py
+```
+
+### Manual startup from source or AppImage
+
+If you are not using the workbench or the `just` recipes, start the bridge from
+the repository with the extracted FreeCAD 1.1.3 AppImage:
+
+**GUI mode** (screenshots and visual feedback):
+
+```bash
+export FREECAD_BRIDGE_TOKEN="my-session-token"
+export FREECAD_BRIDGE_TOKEN_FILE="$HOME/.config/freecad-mcp/my-session-token"
+export FREECAD_MCP_TESTING=1          # optional, prints instance IDs to stderr
+export FREECAD_XMLRPC_PORT=9875
+export FREECAD_SOCKET_PORT=9876
+
+mkdir -p "$HOME/.config/freecad-mcp"
+echo "$FREECAD_BRIDGE_TOKEN" > "$FREECAD_BRIDGE_TOKEN_FILE"
+
+~/freecad-appimage/squashfs-root/usr/bin/freecad \
+  freecad/RobustMCPBridge/freecad_mcp_bridge/startup_bridge.py
+```
+
+**Headless mode** (no screenshots):
+
+```bash
+export FREECAD_BRIDGE_TOKEN="my-session-token"
+export FREECAD_BRIDGE_TOKEN_FILE="$HOME/.config/freecad-mcp/my-session-token"
+export FREECAD_MCP_TESTING=1
+export FREECAD_XMLRPC_PORT=9875
+export FREECAD_SOCKET_PORT=9876
+
+~/freecad-appimage/squashfs-root/usr/bin/freecadcmd \
+  freecad/RobustMCPBridge/freecad_mcp_bridge/blocking_bridge.py
+```
+
+Verify the bridge is listening with a quick ping:
+
+```bash
+python3 -c "
+import xmlrpc.client
+p = xmlrpc.client.ServerProxy('http://localhost:9875', allow_none=True)
+print(p.ping())
+print(p.get_instance_id())
+"
 ```
 
 ---
