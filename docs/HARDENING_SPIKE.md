@@ -13,10 +13,11 @@ have been implemented and covered by tests.
 
 Remaining production caveat: GUI screenshot capture works on a real X11 display,
 but rendering depends on the display driver and FreeCAD theme. A blank image
-usually means the view has not been framed; the MCP `get_screenshot` tool handles
-this automatically by calling `fitAll()` and `updateGui()` before capture. The
-lower-level XML-RPC `get_view` endpoint (kept for neka-nat compatibility) does not
-frame geometry, so direct callers must call `fitAll()` themselves.
+usually means the view has not been framed; both the MCP `get_screenshot` tool
+and the neka-nat-compatible XML-RPC `get_view` endpoint now frame geometry
+automatically by calling `fitAll()`, `redraw()`, and Qt event processing before
+capture. Use the `background` parameter to request a neutral `"White"` background
+instead of the current theme.
 
 ## Pinned upstream
 
@@ -52,6 +53,14 @@ configured.
 - Changed screenshots to return native MCP `ImageContent` from `get_screenshot`.
 - Added `create_project_enclosure` as a composed, safe workflow for creating
   3D-printable enclosures with a separate lid.
+- Unified the screenshot capture pipeline across XML-RPC, socket, and embedded
+  bridges in `src/freecad_mcp/bridge/screenshot.py`. The pipeline saves the
+  camera, applies the view angle, calls `fitAll()`/`redraw()`/`updateGui()`,
+  processes Qt events, captures the image, and restores the camera. It retries
+  once if Pillow detects a blank image, and accepts a `background` mode
+  (`Current`, `White`, `Black`, `Transparent`).
+- Applied the same pipeline to the neka-nat-compatible XML-RPC `get_view`
+  endpoint so direct callers also get framed geometry.
 - Added per-session bridge authentication via a shared token in
   `~/.config/freecad-mcp/bridge-token` (overridable with `FREECAD_BRIDGE_TOKEN`
   and `FREECAD_BRIDGE_TOKEN_FILE`). Both XML-RPC and JSON-RPC bridges require
@@ -156,59 +165,69 @@ The originally recommended improvements have been implemented as follows:
 6. ✅ Generic IGES import added.
 7. ✅ Screenshots returned as native MCP `ImageContent`.
 8. ✅ `create_project_enclosure` composed workflow.
+9. ✅ Unified screenshot pipeline with `fitAll()`/`redraw()`/`updateGui()`,
+   camera restore, blank-image retry, and optional `background` mode.
 
-## Known bugs and pending optimizations from the GUI E2E run
+## Using screenshots
 
-Findings from the real GUI screenshot run that do not block the spike but
-should be addressed before declaring production-ready:
+The `get_screenshot` tool (and the underlying bridge methods) accept:
 
-1. **`XmlRpcBridge.get_screenshot` accepts only `ViewAngle` enum values.**
-   Passing a plain string such as `"Isometric"` raises `AttributeError` because
-   the method tries to read `.value`. The MCP tool wrapper already maps strings
-   to the enum, so end-users are not affected, but direct callers of the bridge
-   client must use `ViewAngle.ISOMETRIC`. Accept both strings and enums for
-   ergonomics.
+- `view_angle`: `Isometric`, `Front`, `Back`, `Top`, `Bottom`, `Left`, `Right`,
+  `FitAll` (case-insensitive; `FitAll` keeps the camera framing).
+- `width` / `height`: output size in pixels.
+- `background`: `Current` (default), `White`, `Black`, or `Transparent`. Use
+  `"White"` when you need machine-consistent renders regardless of the user's
+  FreeCAD theme.
 
-2. **Raw XML-RPC `get_view` does not frame geometry.**
-   The neka-nat-compatible endpoint sets the view angle but does not call
-   `fitAll()` or `updateGui()`. For most models this produces a blank or
-   background-only image. The MCP `get_screenshot` tool works around this.
-   Decide whether to break neka-nat compatibility by adding `fitAll()` to the
-   raw endpoint, or keep the current behavior and document it prominently
-   (already done in the User Guide and Tools Reference).
+Direct bridge callers may pass either a `ViewAngle` enum or a string; both are
+normalised by `freecad_mcp.bridge.screenshot.coerce_view_angle`.
 
-3. **First screenshot timing can be fragile.**
-   Immediately after creating a document and a first object, the very first
-   capture occasionally returns a blank image. The second capture, or the
-   `get_screenshot` path that calls `fitAll()` + `updateGui()`, succeeds. Add a
-   small retry or extra `processEvents`/`updateGui` flush inside the capture
-   code to make the first shot reliable.
+The capture pipeline is shared by the XML-RPC, socket, and embedded bridges:
 
-4. **FreeCAD GUI process cleanup is not always clean.**
+1. resolve the target document;
+2. set the requested view angle (or `fitAll()`);
+3. flush the GUI with `updateGui()`, `redraw()`, and Qt event processing;
+4. call `fitAll()` again to frame geometry;
+5. capture to a temporary PNG via `view.saveImage(..., background)`;
+6. restore the original camera so the user's view is not moved;
+7. validate the PNG with Pillow (dimensions and non-background pixel ratio);
+8. retry once if the image is blank.
+
+The same pipeline is used by the low-level XML-RPC `get_view` endpoint, so it
+also returns framed geometry while keeping the original neka-nat signature.
+
+## Known bugs and pending optimizations
+
+Fixed in Fase 1:
+
+- ✅ `get_screenshot` now accepts strings and `ViewAngle` enums.
+- ✅ Raw XML-RPC `get_view` now frames geometry via the unified pipeline.
+- ✅ Fragile first-capture timing is now handled by `fitAll()`/`redraw()`/
+  `processEvents` plus one automatic retry on a blank image.
+- ✅ Screenshots can request a neutral `"White"` background instead of the
+  current theme.
+
+Still open:
+
+1. **FreeCAD GUI process cleanup is not always clean.**
    When the bridge is terminated from a test fixture, the FreeCAD GUI process
    sometimes lingers as a zombie or gets re-spawned by the Qt session. The test
    fixture uses `terminate()`/`kill()` with wait timeouts, but residual
    processes may still be observed. For production, run FreeCAD in a dedicated
    container or as a managed service that can be reliably stopped.
 
-5. **GUI rendering depends on the display driver.**
+2. **GUI rendering depends on the display driver.**
    The screenshot was verified on a real X11 `DISPLAY=:0` with Mesa OpenGL. Run
    the same test under Xvfb and in CI to ensure it works without a physical
    display. The integration test already skips automatically when no display is
    available, but CI coverage is still missing.
 
-6. **Theme affects screenshot appearance.**
-   The captured image uses the current FreeCAD GUI theme (dark background in the
-   verified run). There is no API to force a neutral background, so screenshots
-   may differ across machines. Document this for users who need consistent
-   renders.
-
-7. **Workspace policy and authentication are per-process, not per-user.**
+3. **Workspace policy and authentication are per-process, not per-user.**
    The bridge token protects against other local processes, but any process
    running as the same user can read the token file. The remaining production
    hardening notes (dedicated user/container) still apply.
 
-8. **Continue reducing fragile `Face1`/`Edge7` references.**
+4. **Continue reducing fragile `Face1`/`Edge7` references.**
    The existing PartDesign tools still reference geometry by generated names in
    some paths. Replace them with semantic selectors (e.g. by bounding box or
    face normal) to survive model regeneration.
@@ -260,10 +279,49 @@ freecad-mcp --version
 - Ruff: latest in uv.lock
 - mypy: 1.19.1
 
+## Fase 1 — Unified screenshot pipeline (done)
+
+Implemented and committed:
+
+- `src/freecad_mcp/bridge/screenshot.py`: shared `coerce_view_angle`,
+  `build_screenshot_code`, `validate_screenshot_image`,
+  `parse_screenshot_result`, and `capture_screenshot_with_retry`.
+- `src/freecad_mcp/bridge/{xmlrpc,socket,embedded}.py`: all bridges delegate
+  screenshot capture to the shared pipeline.
+- `src/freecad_mcp/tools/view.py`: `get_screenshot` exposes the `background`
+  parameter with validation (`Current`, `White`, `Black`, `Transparent`).
+- `freecad/RobustMCPBridge/freecad_mcp_bridge/server.py`: `_xmlrpc_get_view`
+  uses the same pipeline and retries once on failure while keeping its original
+  signature.
+- `tests/unit/test_bridge_screenshot_codegen.py`: verifies generated code
+  contains `redraw`, `_process_events`, `fitAll`, camera save/restore, and the
+  `background` argument; tests `coerce_view_angle` and all view angles.
+- `tests/unit/test_tools_view.py`: tests valid/invalid `background` values.
+- `tests/integration/test_e2e_gui_screenshot.py`: validates captured PNGs with
+  Pillow, removes the old size-based heuristic, covers `background="White"`, and
+  verifies `get_view` now returns framed geometry.
+
+### Fase 1 verification
+
+Commands run from `/home/pablo/repos/MCP-FreeCAD` on 2026-07-29:
+
+```bash
+uv run pytest tests/unit -q
+# Result: all unit tests passed
+
+uv run ruff check src tests && uv run ruff format --check src tests
+# Result: All checks passed
+
+uv run mypy src
+# Result: Success: no issues found in 30 source files
+
+uv run pytest tests/integration/test_e2e_release_flow.py tests/integration/test_e2e_gui_screenshot.py -m standalone_freecad -q
+# Result: 11 passed — headless and GUI E2E OK on FreeCAD 1.1.3 with DISPLAY=:0
+```
+
 ### Next step
 
-The production hardening plan is saved at
-`/home/pablo/.claude/plans/production_hardening_mcp_freecad.md`. It organizes the
-remaining work into four phases: unified screenshot pipeline, GUI lifecycle/CI,
-secure deployment profile, and semantic face/edge selectors. Work starts from the
-above baseline.
+Fase 2: GUI lifecycle and CI Xvfb. Extract a reusable `ManagedFreeCADProcess`,
+reliable cleanup (bridge, process group, signal, kill, port check), update
+`.github/workflows/test-gui.yaml` to FreeCAD 1.1.3 and the new token format, and
+ensure the required GUI E2E tests are never skipped.

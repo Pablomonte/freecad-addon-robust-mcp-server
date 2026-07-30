@@ -696,10 +696,11 @@ _result_ = True
 
     async def get_screenshot(
         self,
-        view_angle: ViewAngle | None = None,
+        view_angle: ViewAngle | str | None = None,
         width: int = 800,
         height: int = 600,
         doc_name: str | None = None,
+        background: str = "Current",
     ) -> ScreenshotResult:
         """Capture a screenshot of the 3D view.
 
@@ -710,105 +711,35 @@ _result_ = True
             width: Image width in pixels.
             height: Image height in pixels.
             doc_name: Document name (uses active if None).
+            background: Background mode passed to ``saveImage``.
 
         Returns:
             ScreenshotResult with image data or error.
         """
-        # Check if GUI is available
-        gui_available = await self.is_gui_available()
+        from freecad_mcp.bridge.base import ScreenshotResult
+        from freecad_mcp.bridge.screenshot import (
+            capture_screenshot_with_retry,
+            coerce_view_angle,
+        )
 
+        normalised_angle = coerce_view_angle(view_angle)
+        gui_available = await self.is_gui_available()
         if not gui_available:
             return ScreenshotResult(
                 success=False,
                 error="Screenshots not available in headless mode",
                 width=width,
                 height=height,
-                view_angle=view_angle,
+                view_angle=normalised_angle,
             )
 
-        # If GUI is available, attempt screenshot
-        view_angle_str = view_angle.value if view_angle else "Isometric"
-        code = f"""
-import base64
-import tempfile
-import os
-
-doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
-if doc is None:
-    raise ValueError("No document found")
-
-view = FreeCADGui.ActiveDocument.ActiveView
-if view is None:
-    raise ValueError("No active view")
-
-# Set view angle
-view_type = {view_angle_str!r}
-if view_type == "FitAll":
-    view.fitAll()
-elif view_type == "Isometric":
-    view.viewIsometric()
-elif view_type == "Front":
-    view.viewFront()
-elif view_type == "Back":
-    view.viewRear()
-elif view_type == "Top":
-    view.viewTop()
-elif view_type == "Bottom":
-    view.viewBottom()
-elif view_type == "Left":
-    view.viewLeft()
-elif view_type == "Right":
-    view.viewRight()
-
-# Save to temp file and read
-with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-    temp_path = f.name
-
-# Flush pending paint events and frame the geometry, otherwise the grab
-# can race the renderer and produce an image with no model in it.
-FreeCADGui.updateGui()
-_saved_camera = view.getCamera()
-view.fitAll()
-FreeCADGui.updateGui()
-
-view.saveImage(temp_path, {width}, {height}, "Current")
-
-# Restore the camera so a read-only screenshot does not move the user's
-# view, and so zoom/camera tools stay observable across captures.
-view.setCamera(_saved_camera)
-FreeCADGui.updateGui()
-
-with open(temp_path, "rb") as f:
-    image_data = base64.b64encode(f.read()).decode("utf-8")
-
-os.unlink(temp_path)
-
-_result_ = {{
-    "success": True,
-    "data": image_data,
-    "format": "png",
-    "width": {width},
-    "height": {height},
-}}
-"""
-        result = await self.execute_python(code)
-
-        if result.success and result.result:
-            return ScreenshotResult(
-                success=True,
-                data=result.result["data"],
-                format=result.result["format"],
-                width=result.result["width"],
-                height=result.result["height"],
-                view_angle=view_angle,
-            )
-
-        return ScreenshotResult(
-            success=False,
-            error=result.error_traceback or "Failed to capture screenshot",
+        return await capture_screenshot_with_retry(
+            self.execute_python,
+            view_angle=view_angle,
             width=width,
             height=height,
-            view_angle=view_angle,
+            doc_name=doc_name,
+            background=background,
         )
 
     async def set_view(

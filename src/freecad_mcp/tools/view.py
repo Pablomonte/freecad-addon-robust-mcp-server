@@ -26,6 +26,7 @@ def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> N
         width: int = 800,
         height: int = 600,
         doc_name: str | None = None,
+        background: str = "Current",
     ) -> Image:
         """Capture a screenshot of the FreeCAD 3D view.
 
@@ -44,13 +45,16 @@ def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> N
             width: Image width in pixels. Defaults to 800.
             height: Image height in pixels. Defaults to 600.
             doc_name: Document to capture. Uses active document if None.
+            background: Background mode passed to FreeCAD's ``saveImage``.
+                Use "Current" to keep the current theme, or "White" for a
+                neutral background. Defaults to "Current".
 
         Returns:
             An MCP Image containing the PNG screenshot.
 
         Raises:
-            ValueError: If the view angle is invalid or the screenshot cannot be
-                captured (e.g., headless mode).
+            ValueError: If the view angle or background is invalid, or the
+                screenshot cannot be captured (e.g., headless mode).
         """
         from freecad_mcp.bridge.base import ViewAngle
 
@@ -71,12 +75,18 @@ def register_view_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> N
                 f"Invalid view_angle: {view_angle}. Options: {list(angle_map.keys())}"
             )
 
+        if background not in {"Current", "White", "Black", "Transparent"}:
+            raise ValueError(
+                f"Invalid background: {background}. Options: Current, White, Black, Transparent"
+            )
+
         bridge = await get_bridge()
         result = await bridge.get_screenshot(
             view_angle=angle_map[view_angle],
             width=width,
             height=height,
             doc_name=doc_name,
+            background=background,
         )
 
         if not result.success:

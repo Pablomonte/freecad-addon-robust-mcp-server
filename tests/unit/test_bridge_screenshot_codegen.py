@@ -4,7 +4,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freecad_mcp.bridge.base import ExecutionResult
+from freecad_mcp.bridge.base import ExecutionResult, ViewAngle
+from freecad_mcp.bridge.screenshot import build_screenshot_code, coerce_view_angle
 
 
 def _ok(result):
@@ -76,3 +77,50 @@ async def test_screenshot_codegen_frames_geometry_and_restores_camera(bridge):
     assert code.index("getCamera") < grab
     assert code.index("setCamera") > grab
     assert code.count("updateGui") >= 2
+    assert "redraw" in code
+    assert "_process_events" in code
+
+
+@pytest.mark.asyncio
+async def test_screenshot_codegen_background_parameter(bridge):
+    """The generated code must pass the requested background mode."""
+    captured = _capture_screenshot_code(bridge)
+    bridge.is_gui_available = AsyncMock(return_value=True)
+
+    await bridge.get_screenshot(width=800, height=600, background="White")
+
+    code = next((item for item in captured if "saveImage" in item), None)
+    assert code is not None
+    assert "view.saveImage(temp_path, 800, 600, 'White')" in code
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("isometric", ViewAngle.ISOMETRIC),
+        ("ISOmetric", ViewAngle.ISOMETRIC),
+        ("FitAll", ViewAngle.FIT_ALL),
+        ("fitall", ViewAngle.FIT_ALL),
+        (ViewAngle.TOP, ViewAngle.TOP),
+        (None, ViewAngle.ISOMETRIC),
+    ],
+)
+def test_coerce_view_angle_normalizes_input(raw, expected):
+    """coerce_view_angle accepts enums, strings, and None case-insensitively."""
+    assert coerce_view_angle(raw) == expected
+
+
+@pytest.mark.parametrize("angle", list(ViewAngle))
+def test_build_screenshot_code_contains_view_method(angle):
+    """Each known view angle must emit the matching FreeCAD view call."""
+    code = build_screenshot_code(view_angle=angle, width=100, height=100, doc_name=None)
+    compile(code, "<generated>", "exec")
+
+    if angle == ViewAngle.FIT_ALL:
+        assert "view.fitAll()" in code
+    else:
+        method = f"view.view{angle.value}()"
+        # FreeCAD uses viewRear() for the Back view.
+        if angle == ViewAngle.BACK:
+            method = "view.viewRear()"
+        assert method in code

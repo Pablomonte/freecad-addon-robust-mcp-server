@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 
 from freecad_mcp.bridge.base import ViewAngle
+from freecad_mcp.bridge.screenshot import validate_screenshot_image
 from freecad_mcp.bridge.xmlrpc import AuthenticatedXmlRpcProxy, XmlRpcBridge
 
 XMLRPC_PORT = 9885
@@ -246,31 +247,51 @@ _result_ = {"doc_name": doc.Name, "box_name": box.Name}
         assert screenshot["data"], "Screenshot returned no image data"
 
         image_bytes = base64.b64decode(screenshot["data"])
-        # A blank 640x480 PNG is a few hundred bytes; a rendered box is larger.
-        # The first capture can occasionally be blank if the view has not fully
-        # flushed; retry once before giving up.
-        if len(image_bytes) <= 3000:
-            import time
+        # The bridge now retries once and validates that the image contains
+        # geometry (not only background pixels). Pillow verifies dimensions and
+        # non-background pixel ratio.
+        validate_screenshot_image(image_bytes, expected_width=640, expected_height=480)
 
-            time.sleep(1.0)
-            screenshot = asyncio.run(_capture())
-            assert screenshot["success"] is True, screenshot.get("error")
-            image_bytes = base64.b64decode(screenshot["data"])
-
-        assert len(image_bytes) > 3000, (
-            f"Screenshot seems empty ({len(image_bytes)} bytes); "
-            "the 3D view may not have rendered"
-        )
-
-    def test_raw_xmlrpc_get_view_needs_fit_all(
+    def test_screenshot_white_background_via_mcp_bridge(
         self, freecad_gui_bridge: AuthenticatedXmlRpcProxy
     ) -> None:
-        """Document neka-nat compatibility: get_view does not call fitAll.
+        """Capture a screenshot with an explicit neutral background."""
 
-        The low-level XML-RPC ``get_view`` handler sets the view angle but does
-        not frame the geometry. Use the MCP ``get_screenshot`` tool (or call
-        ``fitAll`` yourself) for reliable captures.
-        """
+        async def _capture() -> dict[str, Any]:
+            bridge = XmlRpcBridge(
+                host="localhost",
+                port=XMLRPC_PORT,
+                token=TEST_TOKEN,
+                timeout=30.0,
+            )
+            await bridge.connect()
+            try:
+                result = await bridge.get_screenshot(
+                    width=640,
+                    height=480,
+                    view_angle=ViewAngle.ISOMETRIC,
+                    background="White",
+                )
+                return {
+                    "success": result.success,
+                    "error": result.error,
+                    "data": result.data,
+                    "format": result.format,
+                }
+            finally:
+                await bridge.disconnect()
+
+        import asyncio
+
+        screenshot = asyncio.run(_capture())
+        assert screenshot["success"] is True, screenshot.get("error")
+        image_bytes = base64.b64decode(screenshot["data"])
+        validate_screenshot_image(image_bytes, expected_width=640, expected_height=480)
+
+    def test_raw_xmlrpc_get_view_renders_geometry(
+        self, freecad_gui_bridge: AuthenticatedXmlRpcProxy
+    ) -> None:
+        """`get_view` now frames geometry, so it should return a non-empty image."""
         # Ensure the document exists with a box.
         freecad_gui_bridge.execute(
             """
@@ -291,7 +312,4 @@ _result_ = True
         assert isinstance(response, dict)
         assert response.get("success") is True
         image_bytes = base64.b64decode(response["data"])
-        # Without fitAll the capture is typically a blank/background image.
-        assert len(image_bytes) < 5000, (
-            "get_view unexpectedly rendered geometry; compatibility note may be outdated"
-        )
+        validate_screenshot_image(image_bytes, expected_width=640, expected_height=480)

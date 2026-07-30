@@ -476,10 +476,11 @@ class FreecadBridge(ABC):
     @abstractmethod
     async def get_screenshot(
         self,
-        view_angle: ViewAngle | None = None,
+        view_angle: ViewAngle | str | None = None,
         width: int = 800,
         height: int = 600,
         doc_name: str | None = None,
+        background: str = "Current",
     ) -> ScreenshotResult:
         """Capture a screenshot of the 3D view.
 
@@ -488,6 +489,8 @@ class FreecadBridge(ABC):
             width: Image width in pixels.
             height: Image height in pixels.
             doc_name: Document name (uses active if None).
+            background: Background mode passed to ``saveImage`` (e.g. ``Current``,
+                ``White``).
 
         Returns:
             ScreenshotResult with image data or error.

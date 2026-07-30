@@ -1140,6 +1140,113 @@ class FreecadMCPPlugin:
         {"FitAll", "Isometric", "Front", "Back", "Top", "Bottom", "Left", "Right"}
     )
 
+    @staticmethod
+    def _build_screenshot_code(
+        width: int,
+        height: int,
+        view_type: str,
+        background: str = "Current",
+    ) -> str:
+        """Return the Python code executed inside FreeCAD to capture a screenshot.
+
+        This mirrors the client-side helper in ``freecad_mcp.bridge.screenshot``
+        but lives inside the workbench plugin so it works even when the MCP server
+        package is not installed in FreeCAD's Python environment.
+        """
+        return f"""
+import base64
+import os
+import tempfile
+
+QtCore = None
+try:
+    from PySide2 import QtCore
+except Exception:
+    try:
+        from PySide6 import QtCore
+    except Exception:
+        pass
+
+def _process_events():
+    if QtCore is not None:
+        try:
+            QtCore.QCoreApplication.processEvents(
+                QtCore.QEventLoop.ExcludeUserInputEvents
+            )
+        except Exception:
+            pass
+
+if not FreeCAD.GuiUp:
+    _result_ = {{"success": False, "error": "GUI not available"}}
+else:
+    doc = FreeCAD.ActiveDocument
+    if doc is None:
+        _result_ = {{"success": False, "error": "No active document"}}
+    else:
+        view = FreeCADGui.ActiveDocument.ActiveView
+        if view is None:
+            _result_ = {{"success": False, "error": "No active view"}}
+        else:
+            view_class = type(view).__name__
+            if view_class not in ["View3DInventor", "View3DInventorPy"]:
+                _result_ = {{"success": False, "error": f"Cannot capture from {{view_class}}"}}
+            else:
+                view_type = {view_type!r}
+                if view_type == "FitAll":
+                    view.fitAll()
+                elif view_type == "Isometric":
+                    view.viewIsometric()
+                elif view_type == "Front":
+                    view.viewFront()
+                elif view_type == "Back":
+                    view.viewRear()
+                elif view_type == "Top":
+                    view.viewTop()
+                elif view_type == "Bottom":
+                    view.viewBottom()
+                elif view_type == "Left":
+                    view.viewLeft()
+                elif view_type == "Right":
+                    view.viewRight()
+
+                FreeCADGui.updateGui()
+                _process_events()
+                _saved_camera = view.getCamera()
+                view.fitAll()
+                try:
+                    view.redraw()
+                except Exception:
+                    pass
+                FreeCADGui.updateGui()
+                _process_events()
+
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+                    temp_path = f.name
+
+                try:
+                    view.saveImage(temp_path, {width}, {height}, {background!r})
+
+                    view.setCamera(_saved_camera)
+                    FreeCADGui.updateGui()
+                    _process_events()
+
+                    with open(temp_path, "rb") as f:
+                        image_data = base64.b64encode(f.read()).decode("utf-8")
+                finally:
+                    try:
+                        os.unlink(temp_path)
+                    except Exception:
+                        pass
+
+                _result_ = {{
+                    "success": True,
+                    "data": image_data,
+                    "format": "png",
+                    "width": {width},
+                    "height": {height},
+                }}
+"""
+
     def _xmlrpc_get_view(
         self,
         width: int = 800,
@@ -1181,70 +1288,19 @@ class FreecadMCPPlugin:
                 f"Must be one of: {', '.join(sorted(self._VALID_VIEW_TYPES))}",
             }
 
-        code = f"""
-import base64
-import tempfile
-import os
+        code = self._build_screenshot_code(width, height, view_type)
 
-if not FreeCAD.GuiUp:
-    _result_ = {{"success": False, "error": "GUI not available"}}
-else:
-    doc = FreeCAD.ActiveDocument
-    if doc is None:
-        _result_ = {{"success": False, "error": "No active document"}}
-    else:
-        view = FreeCADGui.ActiveDocument.ActiveView
-        if view is None:
-            _result_ = {{"success": False, "error": "No active view"}}
-        else:
-            # Check view type
-            # Note: Use type() instead of __class__ because FreeCAD's View3DInventor
-            # has a broken __class__ attribute that returns a dict of methods.
-            view_class = type(view).__name__
-            if view_class not in ["View3DInventor", "View3DInventorPy"]:
-                _result_ = {{"success": False, "error": f"Cannot capture from {{view_class}}"}}
-            else:
-                # Set view angle
-                view_type = {view_type!r}
-                if view_type == "FitAll":
-                    view.fitAll()
-                elif view_type == "Isometric":
-                    view.viewIsometric()
-                elif view_type == "Front":
-                    view.viewFront()
-                elif view_type == "Back":
-                    view.viewRear()
-                elif view_type == "Top":
-                    view.viewTop()
-                elif view_type == "Bottom":
-                    view.viewBottom()
-                elif view_type == "Left":
-                    view.viewLeft()
-                elif view_type == "Right":
-                    view.viewRight()
+        # Try once; if the capture reports failure, retry once after flushing the
+        # event loop. Blank-but-successful captures are not retried here because
+        # the plugin cannot decode PNGs without Pillow, but the improved pipeline
+        # (fitAll + redraw + processEvents) makes them rare.
+        for attempt in range(2):
+            result = self._execute_via_queue(code, 30000)
+            if result.get("success") and result.get("result"):
+                return result["result"]
+            if attempt == 0:
+                time.sleep(0.5)
 
-                # Capture screenshot
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-                    temp_path = f.name
-
-                view.saveImage(temp_path, {width}, {height}, "Current")
-
-                with open(temp_path, "rb") as f:
-                    image_data = base64.b64encode(f.read()).decode("utf-8")
-
-                os.unlink(temp_path)
-
-                _result_ = {{
-                    "success": True,
-                    "data": image_data,
-                    "format": "png",
-                    "width": {width},
-                    "height": {height},
-                }}
-"""
-        result = self._execute_via_queue(code, 30000)
-        if result.get("success") and result.get("result"):
-            return result["result"]
         return {"success": False, "error": result.get("error_message", "Unknown error")}
 
 

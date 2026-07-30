@@ -862,21 +862,26 @@ get_screenshot(
     view_angle: str = "Isometric",
     width: int = 800,
     height: int = 600,
-    doc_name: str | None = None
+    doc_name: str | None = None,
+    background: str = "Current",
 ) -> Image  # MCP ImageContent with PNG data
 ```
 
 **View angles:** `Isometric`, `Front`, `Back`, `Top`, `Bottom`, `Left`, `Right`, `FitAll`
 
+**Background:** `Current` (default), `White`, `Black`, `Transparent`. Use `White`
+for consistent renders regardless of the FreeCAD theme.
+
 **Notes:**
 
-- The tool automatically frames all visible objects with `fitAll()` and flushes
-  the render pipeline before capturing, so the image contains the geometry.
+- The tool automatically frames all visible objects with `fitAll()`, calls
+  `redraw()` and `updateGui()`, and processes Qt events before capturing.
+- The image is validated with Pillow (dimensions + non-background pixel ratio)
+  and retried once if it appears blank.
 - The camera is restored after the capture so the user's view does not move.
-- For raw XML-RPC usage, see the low-level `get_view` endpoint described in the
-  [User Guide](../USER_GUIDE.md#screenshot-details). That endpoint does **not**
-  frame geometry and usually produces a blank image unless you call `fitAll()`
-  manually.
+- For raw XML-RPC usage, the low-level `get_view` endpoint now uses the same
+  pipeline and also frames geometry. See the
+  [User Guide](../USER_GUIDE.md#screenshot-details).
 
 ### View Control
 

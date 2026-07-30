@@ -510,10 +510,12 @@ _result_ = {"doc": doc.Name, "box": box.Name}
     print(result)
 
     # Capture a screenshot (GUI mode only)
+    # view_angle accepts a ViewAngle enum or a string such as "Isometric".
     screenshot = await bridge.get_screenshot(
         width=800,
         height=600,
-        view_angle=ViewAngle.ISOMETRIC,  # must be a ViewAngle enum, not a string
+        view_angle=ViewAngle.ISOMETRIC,
+        background="White",  # optional: Current, White, Black, Transparent
     )
     if screenshot.success:
         with open("screenshot.png", "wb") as f:
@@ -531,16 +533,22 @@ asyncio.run(main())
 
 The MCP tool `get_screenshot` is the recommended way to capture the 3D view. It:
 
-1. Sets the requested view angle.
+1. Sets the requested view angle (or fits the view when `view_angle="FitAll"`).
 2. Calls `fitAll()` so the geometry is framed in the image.
-3. Calls `updateGui()` to flush pending render events.
-4. Restores the previous camera so the user's view is not moved.
-5. Returns the image as an MCP `Image` object (PNG).
+3. Flushes the render pipeline with `redraw()`, `updateGui()`, and Qt event
+   processing.
+4. Captures a PNG via `view.saveImage(..., background)`.
+5. Restores the previous camera so the user's view is not moved.
+6. Validates the PNG with Pillow and retries once if it appears blank.
+7. Returns the image as an MCP `Image` object.
 
-The raw XML-RPC bridge endpoint `get_view(width, height, view_type, token)` only
-sets the angle and takes the image. **It does not frame the geometry**, which
-usually produces an empty or background-only screenshot. If you use the low-level
-endpoint, call `fitAll()` and `updateGui()` yourself before capturing.
+Use `background="White"` for a neutral background that is independent of the
+user's FreeCAD theme. Valid values are `Current` (default), `White`, `Black`,
+and `Transparent`.
+
+The raw XML-RPC bridge endpoint `get_view(width, height, view_type, token)` now
+uses the same pipeline, so it also frames geometry and flushes the render loop.
+It keeps the original neka-nat signature for compatibility.
 
 ---
 
@@ -601,11 +609,12 @@ If you see `AuthenticationError` or `Authentication required: provide a valid br
 
 In GUI mode, if `get_screenshot` succeeds but the image is empty:
 
-1. Use the MCP tool `get_screenshot` rather than the raw XML-RPC `get_view`.
-   `get_screenshot` calls `fitAll()` automatically; `get_view` does not.
+1. Both the MCP tool `get_screenshot` and the raw XML-RPC `get_view` now frame
+   geometry automatically. If you are calling `view.saveImage()` yourself, add
+   `fitAll()`, `redraw()`, and `updateGui()` first.
 1. Ensure the active document contains visible objects and has been recomputed.
-1. If calling the bridge directly, include `fitAll()` and `updateGui()` before
-   `saveImage()`.
+1. Try `background="White"` if the object color matches the current theme and
+   appears invisible.
 
 ### FreeCAD Process Stays Running After Shutdown
 

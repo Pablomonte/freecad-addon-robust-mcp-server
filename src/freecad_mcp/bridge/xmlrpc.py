@@ -726,107 +726,22 @@ _result_ = True
 
     async def get_screenshot(
         self,
-        view_angle: ViewAngle | None = None,
+        view_angle: ViewAngle | str | None = None,
         width: int = 800,
         height: int = 600,
         doc_name: str | None = None,
+        background: str = "Current",
     ) -> ScreenshotResult:
         """Capture a screenshot of the 3D view via XML-RPC."""
-        view_angle_str = view_angle.value if view_angle else "Isometric"
-        code = f"""
-import base64
-import tempfile
-import os
+        from freecad_mcp.bridge.screenshot import capture_screenshot_with_retry
 
-doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
-if doc is None:
-    raise ValueError("No document found")
-
-# Check if GUI is available
-if not FreeCAD.GuiUp:
-    raise RuntimeError("GUI not available")
-
-view = FreeCADGui.ActiveDocument.ActiveView
-if view is None:
-    raise ValueError("No active view")
-
-# Check if this is a 3D view (not TechDraw, Spreadsheet, etc.)
-# Note: Use type() instead of __class__ because FreeCAD's View3DInventor
-# has a broken __class__ attribute that returns a dict of methods.
-view_type = type(view).__name__
-if view_type not in ["View3DInventor", "View3DInventorPy"]:
-    raise ValueError(f"Cannot capture screenshot from {{view_type}} view")
-
-# Set view angle
-view_type_str = {view_angle_str!r}
-if view_type_str == "FitAll":
-    view.fitAll()
-elif view_type_str == "Isometric":
-    view.viewIsometric()
-elif view_type_str == "Front":
-    view.viewFront()
-elif view_type_str == "Back":
-    view.viewRear()
-elif view_type_str == "Top":
-    view.viewTop()
-elif view_type_str == "Bottom":
-    view.viewBottom()
-elif view_type_str == "Left":
-    view.viewLeft()
-elif view_type_str == "Right":
-    view.viewRight()
-
-# Save to temp file and read
-with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-    temp_path = f.name
-
-# Flush pending paint events and frame the geometry, otherwise the grab
-# can race the renderer and produce an image with no model in it.
-FreeCADGui.updateGui()
-_saved_camera = view.getCamera()
-view.fitAll()
-FreeCADGui.updateGui()
-
-view.saveImage(temp_path, {width}, {height}, "Current")
-
-# Restore the camera so a read-only screenshot does not move the user's
-# view, and so zoom/camera tools stay observable across captures.
-view.setCamera(_saved_camera)
-FreeCADGui.updateGui()
-
-with open(temp_path, "rb") as f:
-    image_data = base64.b64encode(f.read()).decode("utf-8")
-
-os.unlink(temp_path)
-
-_result_ = {{
-    "success": True,
-    "data": image_data,
-    "format": "png",
-    "width": {width},
-    "height": {height},
-}}
-"""
-        result = await self.execute_python(code)
-
-        if result.success and result.result:
-            return ScreenshotResult(
-                success=True,
-                data=result.result["data"],
-                format=result.result["format"],
-                width=result.result["width"],
-                height=result.result["height"],
-                view_angle=view_angle,
-            )
-
-        return ScreenshotResult(
-            success=False,
-            error=result.error_traceback
-            or result.stderr
-            or "Failed to capture screenshot",
+        return await capture_screenshot_with_retry(
+            self.execute_python,
+            view_angle=view_angle,
             width=width,
             height=height,
-            view_angle=view_angle,
+            doc_name=doc_name,
+            background=background,
         )
 
     async def set_view(

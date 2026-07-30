@@ -111,11 +111,41 @@ class TestViewTools:
             await get_screenshot()
 
     @pytest.mark.asyncio
+    async def test_get_screenshot_white_background(self, register_tools, mock_bridge):
+        """get_screenshot should pass a supported background mode to the bridge."""
+        raw_data = b"fake_png_bytes"
+        mock_bridge.get_screenshot = AsyncMock(
+            return_value=ScreenshotResult(
+                success=True,
+                data=base64.b64encode(raw_data).decode(),
+                format="png",
+                width=800,
+                height=600,
+                error=None,
+            )
+        )
+
+        get_screenshot = register_tools["get_screenshot"]
+        result = await get_screenshot(background="White")
+
+        assert isinstance(result, Image)
+        mock_bridge.get_screenshot.assert_called_once()
+        call_kwargs = mock_bridge.get_screenshot.call_args.kwargs
+        assert call_kwargs["background"] == "White"
+
+    @pytest.mark.asyncio
     async def test_get_screenshot_invalid_view_angle(self, register_tools, mock_bridge):
         """get_screenshot should raise for invalid view angle."""
         get_screenshot = register_tools["get_screenshot"]
         with pytest.raises(ValueError, match="Invalid view_angle"):
             await get_screenshot(view_angle="InvalidAngle")
+
+    @pytest.mark.asyncio
+    async def test_get_screenshot_invalid_background(self, register_tools, mock_bridge):
+        """get_screenshot should raise for invalid background mode."""
+        get_screenshot = register_tools["get_screenshot"]
+        with pytest.raises(ValueError, match="Invalid background"):
+            await get_screenshot(background="Purple")
 
     @pytest.mark.asyncio
     async def test_set_view_angle(self, register_tools, mock_bridge):
