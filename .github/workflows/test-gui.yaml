@@ -66,6 +66,8 @@ jobs:
             -e QT_QPA_PLATFORM=xcb \
             -e LIBGL_ALWAYS_SOFTWARE=1 \
             -e XDG_RUNTIME_DIR=/tmp/runtime-root \
+            -e FREECAD_BRIDGE_TOKEN=ci-gui-test-token \
+            -e FREECAD_MCP_TESTING=1 \
             freecad-gui-test:latest \
             /bin/bash -c '
               set -e
@@ -146,7 +148,7 @@ jobs:
               echo "Verifying GUI mode..."
               RESULT=$(curl -s -X POST \
                 -H "Content-Type: text/xml" \
-                -d "<?xml version=\"1.0\"?><methodCall><methodName>execute</methodName><params><param><value><string>_result_ = FreeCAD.GuiUp</string></value></param></params></methodCall>" \
+                -d "<?xml version=\"1.0\"?><methodCall><methodName>execute</methodName><params><param><value><string>_result_ = FreeCAD.GuiUp</string></value></param><param><value><string>${FREECAD_BRIDGE_TOKEN}</string></value></param></params></methodCall>" \
                 http://localhost:9875)
               echo "GuiUp check result: $RESULT"
 

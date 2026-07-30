@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # Validate required variables have safe defaults
-FREECAD_TAG="${FREECAD_TAG:-1.0.2}"
+FREECAD_TAG="${FREECAD_TAG:-1.1.3}"
 APPIMAGE_DIR="${APPIMAGE_DIR:-$HOME/freecad-appimage}"
 # Optional SHA256 checksum for verification (if provided, download will be verified)
 APPIMAGE_SHA256="${APPIMAGE_SHA256:-}"
@@ -123,10 +123,35 @@ case "$ARCH" in
 esac
 echo "Detected architecture: $ARCH -> Linux-$ARCH_SUFFIX"
 
-# Use direct download URL to avoid GitHub API rate limits
-# Format: FreeCAD_1.0.2-conda-Linux-aarch64-py311.AppImage
-APPIMAGE_URL="https://github.com/FreeCAD/FreeCAD/releases/download/${FREECAD_TAG}/FreeCAD_${FREECAD_TAG}-conda-Linux-${ARCH_SUFFIX}-py311.AppImage"
-APPIMAGE_NAME="FreeCAD_${FREECAD_TAG}-conda-Linux-${ARCH_SUFFIX}-py311.AppImage"
+# Asset naming has not been stable across FreeCAD releases (e.g. 1.0.x used a
+# "*-conda-Linux-*" suffix, 1.1.x dropped it: "FreeCAD_1.1.3-Linux-x86_64-py311.AppImage").
+# Resolve the actual asset via the GitHub API instead of guessing the name,
+# with the same fallback tiers as .github/actions/setup-freecad/action.yaml.
+echo "Looking up release assets for $FREECAD_TAG..."
+RELEASE_INFO=$(curl -s --retry 3 --retry-delay 5 --connect-timeout 30 \
+    "https://api.github.com/repos/FreeCAD/FreeCAD/releases/tags/${FREECAD_TAG}")
+
+APPIMAGE_URL=$(echo "$RELEASE_INFO" | jq -r ".assets[] | select(.name | test(\"conda-Linux-${ARCH_SUFFIX}-py311\\\\.AppImage$\")) | .browser_download_url" | head -1)
+APPIMAGE_NAME=$(echo "$RELEASE_INFO" | jq -r ".assets[] | select(.name | test(\"conda-Linux-${ARCH_SUFFIX}-py311\\\\.AppImage$\")) | .name" | head -1)
+
+if [[ -z "$APPIMAGE_URL" || "$APPIMAGE_URL" == "null" ]]; then
+    echo "Note: py311 conda build not found, trying any conda build..."
+    APPIMAGE_URL=$(echo "$RELEASE_INFO" | jq -r ".assets[] | select(.name | test(\"conda-Linux-${ARCH_SUFFIX}.*\\\\.AppImage$\")) | .browser_download_url" | head -1)
+    APPIMAGE_NAME=$(echo "$RELEASE_INFO" | jq -r ".assets[] | select(.name | test(\"conda-Linux-${ARCH_SUFFIX}.*\\\\.AppImage$\")) | .name" | head -1)
+fi
+
+if [[ -z "$APPIMAGE_URL" || "$APPIMAGE_URL" == "null" ]]; then
+    echo "Note: conda build not found, trying any ${ARCH_SUFFIX} AppImage..."
+    APPIMAGE_URL=$(echo "$RELEASE_INFO" | jq -r ".assets[] | select(.name | test(\"Linux-${ARCH_SUFFIX}.*\\\\.AppImage$\")) | .browser_download_url" | head -1)
+    APPIMAGE_NAME=$(echo "$RELEASE_INFO" | jq -r ".assets[] | select(.name | test(\"Linux-${ARCH_SUFFIX}.*\\\\.AppImage$\")) | .name" | head -1)
+fi
+
+if [[ -z "$APPIMAGE_URL" || "$APPIMAGE_URL" == "null" ]]; then
+    echo "ERROR: Could not find a Linux ${ARCH_SUFFIX} AppImage asset for release $FREECAD_TAG"
+    echo "Available assets:"
+    echo "$RELEASE_INFO" | jq -r '.assets[].name' 2>/dev/null || echo "$RELEASE_INFO"
+    exit 1
+fi
 # APPIMAGE_PATH is defined earlier for use in cleanup_on_error trap
 
 echo "FreeCAD release: $FREECAD_TAG"

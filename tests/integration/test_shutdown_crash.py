@@ -33,7 +33,6 @@ To exclude standalone tests from a normal integration run::
 
 from __future__ import annotations
 
-import os
 import platform
 import signal
 import subprocess
@@ -42,6 +41,12 @@ import time
 from pathlib import Path
 
 import pytest
+
+from tests.integration.managed_freecad import (
+    ManagedFreeCADProcess,
+    find_freecad_binary,
+    is_port_open,
+)
 
 # Signal numbers for crash detection
 sigSegv = 11
@@ -56,22 +61,24 @@ crashExitCodes = {
     128 + sigAbrt,  # 134 - shell convention for SIGABRT
 }
 
+TEST_TOKEN = "shutdown-crash-test-token"  # noqa: S105
+XMLRPC_PORT = 9875
+
 
 def _is_freecad_process_running() -> bool:
-    """Check if any FreeCAD process is currently running.
+    """Check if a real FreeCAD executable is currently running.
 
-    Uses pgrep to match process names (not full command lines) to avoid
-    false positives from unrelated processes whose arguments or working
-    directory contain "freecad".
+    Matches only the known FreeCAD binary process names (``freecad``,
+    ``FreeCAD``, ``freecadcmd``, ``FreeCADCmd``) to avoid false positives from
+    setup scripts, curl downloads, or docker builds whose command lines contain
+    ``freecad`` but are not the application itself.
 
     Returns:
         True if a FreeCAD process is found, False otherwise.
     """
     try:
-        # pgrep -i (case-insensitive) WITHOUT -f (no full command line match).
-        # This matches executable basenames: freecad, FreeCAD, freecadcmd, etc.
         result = subprocess.run(
-            ["pgrep", "-i", "freecad"],  # noqa: S607
+            ["pgrep", "-x", "freecad|FreeCAD|freecadcmd|FreeCADCmd"],  # noqa: S607
             capture_output=True,
             timeout=5,
             check=False,
@@ -81,162 +88,26 @@ def _is_freecad_process_running() -> bool:
         return False
 
 
-def _is_bridge_running(host: str = "localhost", port: int = 9875) -> bool:
+def _is_bridge_running(port: int = XMLRPC_PORT) -> bool:
     """Check if an MCP bridge is already running on the given port.
 
+    Uses a plain TCP connect check (not an authenticated ping) since any
+    listener here -- ours or a stray one -- should block these tests from
+    starting a conflicting instance.
+
     Args:
-        host: Bridge hostname.
         port: Bridge XML-RPC port.
 
     Returns:
-        True if a bridge is responding, False otherwise.
+        True if something is listening on the port, False otherwise.
     """
-    import xmlrpc.client
-
-    try:
-        proxy = xmlrpc.client.ServerProxy(f"http://{host}:{port}", allow_none=True)
-        result = proxy.ping()
-        return isinstance(result, dict) and bool(result.get("pong"))
-    except Exception:
-        return False
-
-
-def _find_freecad_binary() -> str | None:
-    """Find the FreeCAD GUI binary path.
-
-    Returns:
-        Path to FreeCAD binary, or None if not found.
-    """
-    if platform.system() == "Darwin":
-        # macOS: Use the actual binary, not the .app bundle
-        paths = [
-            "/Applications/FreeCAD.app/Contents/Resources/bin/freecad",
-            os.path.expanduser(
-                "~/Applications/FreeCAD.app/Contents/Resources/bin/freecad"
-            ),
-        ]
-    elif platform.system() == "Linux":
-        paths = [
-            "/usr/bin/freecad",
-            "/usr/local/bin/freecad",
-            "/opt/freecad/bin/FreeCAD",
-        ]
-        # Also check PATH
-        import shutil
-
-        freecadInPath = shutil.which("freecad") or shutil.which("FreeCAD")
-        if freecadInPath:
-            paths.insert(0, freecadInPath)
-    else:
-        # Windows
-        paths = [
-            os.path.join(
-                os.environ.get("PROGRAMFILES", ""), "FreeCAD 1.0/bin/FreeCAD.exe"
-            ),
-            os.path.join(os.environ.get("PROGRAMFILES", ""), "FreeCAD/bin/FreeCAD.exe"),
-        ]
-
-    for path in paths:
-        if os.path.isfile(path) and os.access(path, os.X_OK):
-            return path
-
-    return None
-
-
-def _wait_for_bridge(
-    host: str = "localhost", port: int = 9875, timeout: float = 60.0
-) -> bool:
-    """Wait for the MCP bridge to become available.
-
-    Args:
-        host: Bridge hostname.
-        port: Bridge XML-RPC port.
-        timeout: Maximum time to wait in seconds.
-
-    Returns:
-        True if bridge is available, False if timeout.
-    """
-    import xmlrpc.client
-
-    startTime = time.time()
-    proxy = xmlrpc.client.ServerProxy(f"http://{host}:{port}", allow_none=True)
-
-    while time.time() - startTime < timeout:
-        try:
-            result = proxy.ping()
-            if isinstance(result, dict) and result.get("pong"):
-                return True
-        except Exception:
-            pass
-        time.sleep(0.5)
-
-    return False
-
-
-def _is_gui_available(host: str = "localhost", port: int = 9875) -> bool:
-    """Check whether the running FreeCAD instance has a GUI.
-
-    Executes ``FreeCAD.GuiUp`` via the bridge and returns the result.
-
-    Args:
-        host: Bridge hostname.
-        port: Bridge XML-RPC port.
-
-    Returns:
-        True if FreeCAD.GuiUp is True, False on any error or if headless.
-    """
-    import xmlrpc.client
-
-    try:
-        proxy = xmlrpc.client.ServerProxy(f"http://{host}:{port}", allow_none=True)
-        result = proxy.execute(
-            "import FreeCAD\n_result_ = {'gui_up': bool(FreeCAD.GuiUp)}"
-        )
-        if isinstance(result, dict) and result.get("success"):
-            inner = result.get("result")
-            if isinstance(inner, dict):
-                return bool(inner.get("gui_up"))
-    except Exception:
-        pass
-    return False
-
-
-def _send_quit_command(host: str = "localhost", port: int = 9875) -> bool:
-    """Send quit command to FreeCAD via the MCP bridge.
-
-    Args:
-        host: Bridge hostname.
-        port: Bridge XML-RPC port.
-
-    Returns:
-        True if command was sent successfully.
-    """
-    import xmlrpc.client
-
-    try:
-        proxy = xmlrpc.client.ServerProxy(f"http://{host}:{port}", allow_none=True)
-        # Use FreeCADGui.getMainWindow().close() for a clean shutdown
-        # This triggers the normal Qt close event which will run atexit handlers
-        # Guard FreeCADGui import behind GuiUp check
-        proxy.execute(
-            """
-import FreeCAD
-if FreeCAD.GuiUp:
-    import FreeCADGui
-    mainWindow = FreeCADGui.getMainWindow()
-    if mainWindow:
-        mainWindow.close()
-"""
-        )
-        return True
-    except Exception:
-        return False
+    return is_port_open(port)
 
 
 @pytest.fixture
 def freecad_binary() -> str:
     """Get the FreeCAD binary path or skip if not found."""
-    binary = _find_freecad_binary()
+    binary = find_freecad_binary(gui=True)
     if binary is None:
         pytest.skip("FreeCAD binary not found")
         raise AssertionError("Unreachable")  # For mypy - skip always raises
@@ -297,58 +168,42 @@ class TestShutdownCrash:
         startup_script: str,
     ) -> None:
         """Test that FreeCAD GUI exits with code 0 when quit via MCP bridge."""
-        # Start FreeCAD with the bridge startup script
-        env = os.environ.copy()
-        # Set testing mode so the bridge prints its instance ID
-        env["FREECAD_MCP_TESTING"] = "1"
-
-        # On macOS, we need to use the binary directly, not `open`
-        # This allows us to capture the exit code
-        # S603: Safe - freecad_binary is from _find_freecad_binary(), not user input
-        proc = subprocess.Popen(  # noqa: S603
-            [freecad_binary, startup_script],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
+        managed = ManagedFreeCADProcess(
+            freecad_binary,
+            startup_script,
+            token=TEST_TOKEN,
+            xmlrpc_port=XMLRPC_PORT,
         )
+        managed.start()
 
         try:
             # Wait for bridge to be ready
-            bridgeReady = _wait_for_bridge(timeout=60.0)
-            if not bridgeReady:
-                proc.terminate()
-                proc.wait(timeout=10)
-                pytest.fail("MCP bridge did not become available within timeout")
+            try:
+                proxy = managed.wait_for_bridge(timeout=60.0)
+            except RuntimeError as e:
+                pytest.fail(f"MCP bridge did not become available: {e}")
 
             # Verify the GUI is actually available before proceeding
-            if not _is_gui_available():
-                proc.terminate()
-                proc.wait(timeout=10)
+            if not managed.is_gui_available(proxy):
                 pytest.skip("FreeCAD GUI not available; skipping GUI shutdown test")
 
             # Give FreeCAD a moment to fully stabilize
             time.sleep(2)
 
             # Send quit command — fail immediately if it cannot be sent
-            quitSent = _send_quit_command()
-            if not quitSent:
-                proc.terminate()
-                proc.wait(timeout=10)
+            if not managed.send_quit(proxy):
                 pytest.fail("Failed to send quit command to FreeCAD via MCP bridge")
 
-            # Wait for FreeCAD to exit
+            # Wait for FreeCAD to exit on its own (not via terminate/kill)
             try:
-                exitCode = proc.wait(timeout=30)
+                exitCode = managed.wait(timeout=30)
             except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=10)
                 pytest.fail("FreeCAD did not exit within 30 seconds after quit command")
 
             # Check for crash exit codes
             if exitCode in crashExitCodes:
                 # Get stderr for debugging
-                _, stderr = proc.communicate(timeout=5)
-                stderrText = stderr.decode("utf-8", errors="replace") if stderr else ""
+                _, stderrText = managed.communicate_output(timeout=5)
 
                 crashSignal = (
                     "SIGSEGV" if exitCode in (-sigSegv, 128 + sigSegv) else "SIGABRT"
@@ -367,14 +222,8 @@ class TestShutdownCrash:
             )
 
         finally:
-            # Ensure process is cleaned up
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+            # Ensure process (and any lingering process-group members) is cleaned up
+            managed.stop()
 
     def test_sigterm_shutdown_no_crash(
         self,
@@ -385,57 +234,44 @@ class TestShutdownCrash:
         if platform.system() == "Windows":
             pytest.skip("SIGTERM test not applicable on Windows")
 
-        env = os.environ.copy()
-        env["FREECAD_MCP_TESTING"] = "1"
-
-        # S603: Safe - freecad_binary is from _find_freecad_binary(), not user input
-        proc = subprocess.Popen(  # noqa: S603
-            [freecad_binary, startup_script],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
+        managed = ManagedFreeCADProcess(
+            freecad_binary,
+            startup_script,
+            token=TEST_TOKEN,
+            xmlrpc_port=XMLRPC_PORT,
         )
+        managed.start()
 
         try:
             # Wait for bridge to be ready
-            bridgeReady = _wait_for_bridge(timeout=60.0)
-            if not bridgeReady:
-                proc.terminate()
-                proc.wait(timeout=10)
-                pytest.fail("MCP bridge did not become available within timeout")
+            try:
+                managed.wait_for_bridge(timeout=60.0)
+            except RuntimeError as e:
+                pytest.fail(f"MCP bridge did not become available: {e}")
 
             # Give FreeCAD time to fully stabilize
             time.sleep(2)
 
-            # Send SIGTERM (graceful termination)
-            proc.send_signal(signal.SIGTERM)
+            # Send SIGTERM (graceful termination) to the whole process group
+            managed.send_signal(signal.SIGTERM)
 
             # Wait for exit
             try:
-                exitCode = proc.wait(timeout=30)
+                exitCode = managed.wait(timeout=30)
             except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=10)
                 pytest.fail("FreeCAD did not exit within 30 seconds after SIGTERM")
 
             # SIGTERM should result in clean exit or -SIGTERM
             # It should NOT result in SIGSEGV or SIGABRT
             if exitCode in (-sigSegv, 128 + sigSegv, -sigAbrt, 128 + sigAbrt):
-                _, stderr = proc.communicate(timeout=5)
-                stderrText = stderr.decode("utf-8", errors="replace") if stderr else ""
+                _, stderrText = managed.communicate_output(timeout=5)
                 pytest.fail(
                     f"FreeCAD crashed during SIGTERM shutdown (exit code {exitCode}).\n"
                     f"stderr: {stderrText[:1000]}"
                 )
 
         finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+            managed.stop()
 
 
 # Standalone test runner for manual testing
@@ -445,7 +281,7 @@ if __name__ == "__main__":
     Usage:
         python tests/integration/test_shutdown_crash.py
     """
-    binary = _find_freecad_binary()
+    binary = find_freecad_binary(gui=True)
     if not binary:
         print("ERROR: FreeCAD binary not found")
         sys.exit(1)
@@ -465,22 +301,17 @@ if __name__ == "__main__":
     print()
 
     print("Starting FreeCAD with MCP bridge...")
-    env = os.environ.copy()
-    env["FREECAD_MCP_TESTING"] = "1"
-
-    # S603: Safe - binary is from _find_freecad_binary(), not user input
-    proc = subprocess.Popen(  # noqa: S603
-        [binary, script],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
+    managed = ManagedFreeCADProcess(
+        binary, script, token=TEST_TOKEN, xmlrpc_port=XMLRPC_PORT
     )
+    managed.start()
 
     print("Waiting for bridge to be ready...")
-    if not _wait_for_bridge(timeout=60.0):
-        print("ERROR: Bridge did not become available")
-        proc.terminate()
-        proc.wait()
+    try:
+        proxy = managed.wait_for_bridge(timeout=60.0)
+    except RuntimeError as e:
+        print(f"ERROR: Bridge did not become available: {e}")
+        managed.stop()
         sys.exit(1)
 
     print("Bridge is ready!")
@@ -488,23 +319,22 @@ if __name__ == "__main__":
     time.sleep(3)
 
     print("Sending quit command...")
-    _send_quit_command()
+    managed.send_quit(proxy)
 
     print("Waiting for FreeCAD to exit...")
     try:
-        exitCode = proc.wait(timeout=30)
+        exitCode = managed.wait(timeout=30)
     except subprocess.TimeoutExpired:
         print("Timeout - killing process")
-        proc.kill()
-        exitCode = proc.wait()
+        exitCode = managed.stop() or 0
 
     print(f"Exit code: {exitCode}")
 
     if exitCode in crashExitCodes:
         print("CRASH DETECTED!")
-        _, stderr = proc.communicate(timeout=5)
+        _, stderr = managed.communicate_output(timeout=5)
         if stderr:
-            print("stderr:", stderr.decode("utf-8", errors="replace")[:2000])
+            print("stderr:", stderr[:2000])
         sys.exit(1)
     else:
         print("Clean shutdown - no crash!")

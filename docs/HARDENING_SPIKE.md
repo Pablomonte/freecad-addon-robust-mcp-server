@@ -319,9 +319,112 @@ uv run pytest tests/integration/test_e2e_release_flow.py tests/integration/test_
 # Result: 11 passed — headless and GUI E2E OK on FreeCAD 1.1.3 with DISPLAY=:0
 ```
 
-### Next step
+### Next step (superseded by Fase 2 below)
 
-Fase 2: GUI lifecycle and CI Xvfb. Extract a reusable `ManagedFreeCADProcess`,
-reliable cleanup (bridge, process group, signal, kill, port check), update
-`.github/workflows/test-gui.yaml` to FreeCAD 1.1.3 and the new token format, and
-ensure the required GUI E2E tests are never skipped.
+## Fase 2 — GUI process lifecycle and CI Xvfb (done)
+
+Independent audit before starting this phase found that the older
+`tests/integration/test_shutdown_crash.py` had regressed silently once bridge
+authentication landed: its helpers used unauthenticated
+`xmlrpc.client.ServerProxy` calls (`execute` now requires a token) and its
+`_find_freecad_binary()` never checked the AppImage extracted at
+`~/freecad-appimage/squashfs-root`, so both tests in the file were being
+skipped rather than actually exercising the shutdown-crash fix.
+
+Implemented and committed:
+
+- `tests/integration/managed_freecad.py`: new shared module —
+  `find_freecad_binary(gui=...)` (checks env override, PATH, the AppImage
+  path, and per-platform install locations), `is_port_open()`, and
+  `ManagedFreeCADProcess` (launches FreeCAD in its own process group on
+  POSIX, builds the bridge-auth env, `wait_for_bridge()` returns an
+  authenticated proxy, `is_gui_available()`/`send_quit()` wrap the bridge
+  calls, `stop()` escalates SIGTERM → SIGKILL across the whole process group
+  and verifies the XML-RPC port actually freed before returning — the
+  concrete fix for the "GUI process cleanup is not always clean" item from
+  Fase 1).
+- `tests/integration/test_shutdown_crash.py`: rewritten to use
+  `ManagedFreeCADProcess` instead of raw `subprocess.Popen` +
+  unauthenticated XML-RPC. Both tests (`test_gui_shutdown_no_crash`,
+  `test_sigterm_shutdown_no_crash`) now find the AppImage binary and
+  authenticate correctly.
+- `tests/ci-test/Dockerfile.gui-test`: `FREECAD_TAG` bumped `1.0.2` → `1.1.3`.
+- `tests/ci-test/setup-freecad.sh`: the hardcoded download URL
+  (`FreeCAD_${TAG}-conda-Linux-${ARCH}-py311.AppImage`) 404s against the real
+  1.1.3 release asset, which dropped the `-conda-` segment
+  (`FreeCAD_1.1.3-Linux-x86_64-py311.AppImage`, confirmed via
+  `gh api repos/FreeCAD/FreeCAD/releases/tags/1.1.3`). Replaced the hardcoded
+  URL with the same GitHub-API lookup + 3-tier fallback (`conda-Linux-ARCH-py311`
+  → any `conda-Linux-ARCH` → any `Linux-ARCH` AppImage) already used by
+  `.github/actions/setup-freecad/action.yaml`, so future asset-naming changes
+  degrade gracefully instead of hard-failing. Default `FREECAD_TAG` bumped to
+  `1.1.3` too.
+- `.github/workflows/test-gui.yaml`: added `FREECAD_BRIDGE_TOKEN=ci-gui-test-token`
+  and `FREECAD_MCP_TESTING=1` to the container environment, and added the
+  token as the second XML-RPC param on the raw `curl`-based `execute` probe
+  that checks `FreeCAD.GuiUp` (the `ping` probe is unaffected — `ping` stays
+  unauthenticated by design). The pytest-based GUI tests that follow in the
+  same script inherit `FREECAD_BRIDGE_TOKEN` automatically via
+  `AuthenticatedXmlRpcProxy`'s default token loading, so no other changes
+  were needed there.
+
+### Fase 2 verification
+
+Commands run from `/home/pablo/repos/MCP-FreeCAD` on 2026-07-29:
+
+```bash
+uv sync --all-extras
+# Result: installs pytest-timeout (was declared in pyproject.toml but not
+# synced locally; needed for @pytest.mark.timeout used by test_shutdown_crash.py)
+
+uv run pytest tests/unit -q
+# Result: all unit tests passed
+
+uv run ruff check src tests && uv run ruff format --check src tests
+# Result: All checks passed
+
+uv run mypy src
+# Result: Success: no issues found in 30 source files
+
+uv run pytest tests/integration/test_shutdown_crash.py -v -m standalone_freecad
+# Result: 2 passed in 14.49s — against real FreeCAD 1.1.3, DISPLAY=:0.
+# Before this fix: 2 skipped ("FreeCAD binary not found"), and before that,
+# a collection error (missing pytest-timeout).
+
+# GUI lifecycle validated under a virtual display, not just the machine's
+# real DISPLAY=:0 (Xvfb installed with explicit user authorization):
+Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp &
+DISPLAY=:99 uv run pytest tests/integration/test_e2e_gui_screenshot.py -v -m standalone_freecad
+# Result: 3 passed in 10.77s under DISPLAY=:99 (Xvfb), confirming the
+# screenshot/GUI pipeline does not depend on a specific real display.
+
+docker build -f tests/ci-test/Dockerfile.gui-test -t freecad-gui-test:verify .
+# Result: confirmed the setup-freecad.sh fallback resolves the real 1.1.3
+# asset ("Note: py311 conda build not found, trying any conda build...",
+# "Note: conda build not found, trying any x86_64 AppImage...", then
+# downloads FreeCAD_1.1.3-Linux-x86_64-py311.AppImage successfully) instead
+# of 404ing on the old hardcoded "-conda-" URL.
+```
+
+Known fragility observed (not fixed in this phase, noted for later): the
+`check_no_existing_freecad` guard in `test_shutdown_crash.py` uses
+`pgrep -i freecad` without `-f`, which matches against the truncated
+15-character process name. This produced a false-positive skip during this
+verification because an unrelated `setup-freecad.sh` process (running inside
+a `docker build` step, visible from the host in this environment) truncates
+to `setup-freecad.s`, which contains the substring `freecad`. A false
+positive here only causes an unnecessary skip (safe), never a false
+negative, so it was not treated as a blocker — but a more precise check
+(e.g. matching only `^freecad$`/`^freecadcmd$` via `pgrep -x`) would remove
+the noise.
+
+### Remaining for a future phase
+
+CI-side Xvfb coverage for `test-gui.yaml` itself (the `docker build` +
+container run) was validated for the `setup-freecad.sh` URL fix locally, but
+running the workflow end-to-end still requires either an actual push/PR
+through GitHub Actions or `act` (not installed in this environment) — a full
+`docker run` of the GUI test flow was out of scope for this phase given the
+already-confirmed build-time fix. Recommended next step if further
+confidence is needed: push `hardening-spike` to a fork/PR and watch the
+`GUI Tests` workflow run once.
