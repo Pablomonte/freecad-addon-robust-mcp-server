@@ -102,7 +102,8 @@ ENV DISPLAY=:99 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     FONTCONFIG_FILE=/etc/fonts/fonts.conf \
     FONTCONFIG_PATH=/etc/fonts \
-    FREECAD_TAG=1.1.3
+    FREECAD_TAG=1.1.3 \
+    APPIMAGE_DIR=/root/freecad-appimage
 
 # Script to setup FreeCAD AppImage
 COPY tests/ci-test/setup-freecad.sh /usr/local/bin/setup-freecad.sh
@@ -112,9 +113,32 @@ RUN chmod +x /usr/local/bin/setup-freecad.sh
 COPY tests/ci-test/run-gui-test.sh /usr/local/bin/run-gui-test.sh
 RUN chmod +x /usr/local/bin/run-gui-test.sh
 
-# Download and setup FreeCAD during build (for faster iteration)
+# Download and setup FreeCAD during build (for faster iteration).
+#
+# The ~800MB AppImage download is the slowest, least reliable step (subject to
+# network timeouts/broken pipes) and would otherwise re-run from scratch on
+# every build that invalidates this layer (e.g. any edit to setup-freecad.sh
+# or an earlier instruction). Cache the downloaded file in a BuildKit cache
+# mount, keyed by tag+arch: that cache is NOT part of the final image but
+# persists across builds on the same builder, so repeated builds only pay the
+# download cost once per FreeCAD version. The extracted squashfs-root (the
+# only thing actually needed at runtime) still lands in the image layer as
+# before; the redundant compressed .AppImage copy is deleted afterwards so we
+# don't ship both the archive and its extracted contents.
 # hadolint ignore=DL3001,DL3059
-RUN /usr/local/bin/setup-freecad.sh
+RUN --mount=type=cache,target=/root/.cache/freecad-dl,sharing=locked \
+    bash -c ' \
+      set -euo pipefail; \
+      mkdir -p "$APPIMAGE_DIR"; \
+      CACHE_FILE="/root/.cache/freecad-dl/FreeCAD-${FREECAD_TAG}-$(uname -m).AppImage"; \
+      if [ -f "$CACHE_FILE" ]; then \
+        echo "Using cached FreeCAD AppImage download: $CACHE_FILE"; \
+        cp "$CACHE_FILE" "$APPIMAGE_DIR/FreeCAD.AppImage"; \
+      fi; \
+      /usr/local/bin/setup-freecad.sh; \
+      cp "$APPIMAGE_DIR/FreeCAD.AppImage" "$CACHE_FILE"; \
+      rm -f "$APPIMAGE_DIR/FreeCAD.AppImage"; \
+    '
 
 # Default: interactive shell for debugging
 CMD ["/bin/bash"]

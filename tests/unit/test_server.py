@@ -488,7 +488,7 @@ class TestStdioProtocolCleanliness:
 
             # Poll for stderr content with timeout (CI systems can be slower)
             stderr_data = b""
-            max_wait = 5.0  # 5 second timeout
+            max_wait = 15.0  # 15 second timeout (CI/local cold starts can be slow)
             poll_interval = 0.1
             elapsed = 0.0
 

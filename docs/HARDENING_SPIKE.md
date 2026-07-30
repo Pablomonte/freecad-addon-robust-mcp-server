@@ -11,6 +11,12 @@ initial review: a live FreeCAD 1.1.3 end-to-end run, authentication of the
 FreeCAD bridge, and a real GUI screenshot capture. All recommended improvements
 have been implemented and covered by tests.
 
+The most recent hardening work (Fase 2) also made the GUI test Docker image
+build reproducible and cache-friendly: the FreeCAD AppImage download is cached
+across builds via a BuildKit cache mount, and the redundant compressed copy is no
+longer shipped in the final image, cutting ~820 MB from the image size. See the
+Fase 2 section below for the exact commands and measured results.
+
 Remaining production caveat: GUI screenshot capture works on a real X11 display,
 but rendering depends on the display driver and FreeCAD theme. A blank image
 usually means the view has not been framed; both the MCP `get_screenshot` tool
@@ -405,6 +411,56 @@ docker build -f tests/ci-test/Dockerfile.gui-test -t freecad-gui-test:verify .
 # downloads FreeCAD_1.1.3-Linux-x86_64-py311.AppImage successfully) instead
 # of 404ing on the old hardcoded "-conda-" URL.
 ```
+
+### Fase 2 follow-up: Docker build cache and image size
+
+The initial `docker build` above downloaded the ~800 MB AppImage inside a
+single `RUN` layer. Any edit to `setup-freecad.sh` (or any earlier instruction)
+invalidated that layer and forced a full re-download, which was both slow and
+exposed the build to repeated network timeouts/broken pipes. The final image
+also kept both the compressed `.AppImage` and the extracted `squashfs-root/`,
+wasting ~820 MB of disk.
+
+Implemented in `tests/ci-test/Dockerfile.gui-test`:
+
+- Added `ENV APPIMAGE_DIR=/root/freecad-appimage` explicitly (removing the
+  implicit dependency on the shell's `$HOME` at build time).
+- Wrapped the FreeCAD setup `RUN` with
+  `--mount=type=cache,target=/root/.cache/freecad-dl,sharing=locked`.
+  Before calling `setup-freecad.sh`, the script copies a cached AppImage from
+  the mount (if present). After `setup-freecad.sh` finishes, the downloaded
+  `.AppImage` is copied back into the cache for the next build, and then removed
+  from the image layer. The cache mount is not part of the final image.
+
+Verification on 2026-07-30:
+
+```bash
+# First build with the new cache-aware layer (cold cache, real download):
+docker build -f tests/ci-test/Dockerfile.gui-test -t freecad-gui-test:cache-v1 .
+# Result: build completed; image size 3.9 GB (down from 4.72 GB, saving ~820 MB
+# by not shipping the redundant .AppImage archive).
+
+# Second build (warm cache):
+docker build -f tests/ci-test/Dockerfile.gui-test -t freecad-gui-test:cache-v2 .
+# Result: the AppImage download step was fully cached; output showed
+# "Using cached FreeCAD AppImage download: ..." and zero curl progress bar.
+# Build finished in seconds instead of re-downloading ~800 MB.
+
+uv run pytest tests/unit -q
+# Result: 494 passed in 17.85s
+
+uv run ruff check src tests && uv run ruff format --check src tests
+# Result: All checks passed
+
+uv run mypy src
+# Result: Success: no issues found in 30 source files
+```
+
+One test (`tests/unit/test_server.py::TestStdioProtocolCleanliness::test_instance_id_on_stderr_not_stdout`)
+had a 5-second timeout that was too short when the full unit-test suite ran on a
+loaded machine; the server emitted the required `FREECAD_MCP_INSTANCE_ID=` line
+but only after the timeout expired. The timeout was increased to 15 seconds as
+part of this follow-up so the test is stable under normal CI load.
 
 Known fragility observed (not fixed in this phase, noted for later): the
 `check_no_existing_freecad` guard in `test_shutdown_crash.py` uses
