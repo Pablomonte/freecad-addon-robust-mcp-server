@@ -1,0 +1,67 @@
+# syntax=docker/dockerfile:1.7
+#
+# Development container for FreeCAD + Robust MCP Bridge + noVNC.
+#
+# This is a persistent, single-user container meant to run on the developer's
+# own machine (loopback only). It reuses the CI GUI-test image so it does not
+# duplicate the heavy FreeCAD AppImage setup.
+#
+# Build base image first:
+#   docker build -f tests/ci-test/Dockerfile.gui-test -t freecad-gui-test:latest .
+#
+# Build this image:
+#   docker build -f docker/Dockerfile.dev -t freecad-mcp-dev .
+#
+# Run:
+#   docker/run-dev.sh
+#
+# Open in browser:
+#   http://localhost:6080/vnc.html
+
+FROM freecad-gui-test:latest
+
+# Avoid interactive prompts during package installation
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install VNC proxy stack
+# hadolint ignore=DL3008
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    x11vnc \
+    novnc \
+    websockify \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy the bridge startup script into the image so the container is usable even
+# without mounting the repo root. Mounting the repo at /workspace overrides this
+# during development and is recommended.
+COPY freecad/RobustMCPBridge /opt/freecad-bridge/RobustMCPBridge
+
+# Install the MCP server runtime dependencies into a dedicated venv so the
+# `freecad-mcp` command works immediately inside the container. The source code
+# itself is read from /workspace/src at runtime (mounted repo), so code edits
+# are reflected without rebuilding the image.
+RUN /root/.local/share/mise/shims/uv venv /opt/mcp-venv && \
+    /root/.local/share/mise/shims/uv pip install --python /opt/mcp-venv/bin/python \
+        "mcp>=2.0.0,<3.0.0" \
+        "pydantic>=2.10.0" \
+        "pydantic-settings>=2.7.0"
+
+# Wrapper so `docker exec -i freecad-mcp-dev freecad-mcp` works out of the box.
+# It runs the module from the mounted repo with the pre-installed venv.
+COPY <<'EOF' /usr/local/bin/freecad-mcp
+#!/bin/bash
+set -euo pipefail
+export PATH="/opt/mcp-venv/bin:/root/.local/share/mise/shims:/root/.local/bin:$PATH"
+export PYTHONPATH="/workspace/src:${PYTHONPATH:-}"
+cd /workspace
+exec python -m freecad_mcp.server "$@"
+EOF
+RUN chmod +x /usr/local/bin/freecad-mcp
+
+# Entrypoint starts Xvfb, openbox, x11vnc, websockify and FreeCAD+bridge.
+COPY docker/entrypoint-dev.sh /usr/local/bin/entrypoint-dev.sh
+RUN chmod +x /usr/local/bin/entrypoint-dev.sh
+
+EXPOSE 6080
+
+ENTRYPOINT ["/usr/local/bin/entrypoint-dev.sh"]
