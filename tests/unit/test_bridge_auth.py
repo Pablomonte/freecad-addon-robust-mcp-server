@@ -45,10 +45,13 @@ class TestLoadBridgeToken:
         monkeypatch.setenv("FREECAD_BRIDGE_TOKEN_FILE", str(token_path))
         assert load_bridge_token() == "env-token"
 
-    def test_returns_none_when_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_returns_none_when_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
         """Should return None when no token is available."""
         monkeypatch.delenv("FREECAD_BRIDGE_TOKEN", raising=False)
-        monkeypatch.delenv("FREECAD_BRIDGE_TOKEN_FILE", raising=False)
+        # Not the default path: a machine that runs the bridge has a token there
+        monkeypatch.setenv("FREECAD_BRIDGE_TOKEN_FILE", str(tmp_path / "missing"))
         assert load_bridge_token() is None
 
 
@@ -62,10 +65,12 @@ class TestRequireBridgeToken:
         monkeypatch.setenv("FREECAD_BRIDGE_TOKEN", "env-token")
         assert require_bridge_token() == "env-token"
 
-    def test_raises_when_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_raises_when_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
         """Should raise BridgeAuthenticationError when no token exists."""
         monkeypatch.delenv("FREECAD_BRIDGE_TOKEN", raising=False)
-        monkeypatch.delenv("FREECAD_BRIDGE_TOKEN_FILE", raising=False)
+        monkeypatch.setenv("FREECAD_BRIDGE_TOKEN_FILE", str(tmp_path / "missing"))
         with pytest.raises(BridgeAuthenticationError):
             require_bridge_token()
 
