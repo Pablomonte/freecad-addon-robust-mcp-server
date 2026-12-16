@@ -1422,6 +1422,127 @@ Check with: sketch.solve() returns DoF count (0 = fully constrained)""",
                         },
                     ],
                 },
+                "jobs": {
+                    "description": "Background jobs for work that outlasts a request",
+                    "tools": [
+                        {
+                            "name": "start_python_job",
+                            "description": "Start Python code or a script without waiting (opt-in)",
+                            "key_params": ["code", "script_path", "variables"],
+                        },
+                        {
+                            "name": "get_job_status",
+                            "description": "State of a background job, and its result once finished",
+                            "key_params": ["job_id"],
+                        },
+                        {
+                            "name": "wait_for_job",
+                            "description": "Wait for a background job",
+                            "key_params": ["job_id", "timeout_s"],
+                        },
+                        {
+                            "name": "list_jobs",
+                            "description": "List the jobs known to FreeCAD",
+                            "key_params": [],
+                        },
+                    ],
+                },
+                "assembly": {
+                    "description": "Checks and outputs for assemblies; read-only",
+                    "tools": [
+                        {
+                            "name": "export_verified_step",
+                            "description": "STEP with names and colors, compared piece by piece with the model",
+                            "key_params": [
+                                "file_path",
+                                "object_names",
+                                "manifest_path",
+                                "background",
+                            ],
+                        },
+                        {
+                            "name": "check_interferences",
+                            "description": "Pieces that occupy the same space",
+                            "key_params": [
+                                "object_names",
+                                "accepted_pairs",
+                                "background",
+                            ],
+                        },
+                        {
+                            "name": "check_motion_clearance",
+                            "description": "Collisions and smallest gap along a movement",
+                            "key_params": [
+                                "moving",
+                                "axis_point",
+                                "direction",
+                                "start",
+                                "stop",
+                                "step",
+                            ],
+                        },
+                        {
+                            "name": "get_parts_list",
+                            "description": "Count pieces, joining the identical ones",
+                            "key_params": ["by_component", "csv_path"],
+                        },
+                        {
+                            "name": "render_views",
+                            "description": "Framed and trimmed figures of chosen pieces",
+                            "key_params": ["output_dir", "views", "colors"],
+                        },
+                        {
+                            "name": "export_html_viewer",
+                            "description": "One HTML file with a 3D view that can move",
+                            "key_params": [
+                                "file_path",
+                                "groups",
+                                "control",
+                                "simplify",
+                            ],
+                        },
+                    ],
+                },
+                "fabrication": {
+                    "description": "Cutting DXF, sheet metal and drilling templates",
+                    "tools": [
+                        {
+                            "name": "create_cut_dxf",
+                            "description": "1:1 cutting DXF with a layer per operation",
+                            "key_params": ["file_path", "pieces"],
+                        },
+                        {
+                            "name": "export_face_dxf",
+                            "description": "Cutting DXF of a flat face, telling through holes from blind ones",
+                            "key_params": ["object_name", "file_path", "face_number"],
+                        },
+                        {
+                            "name": "inspect_dxf",
+                            "description": "What a DXF contains and what its readers will miss",
+                            "key_params": ["file_path"],
+                        },
+                        {
+                            "name": "preview_dxf",
+                            "description": "Draw a DXF as an image",
+                            "key_params": ["file_path"],
+                        },
+                        {
+                            "name": "calculate_flat_pattern",
+                            "description": "What to cut and where to fold a sheet metal profile",
+                            "key_params": [
+                                "legs",
+                                "angles",
+                                "thickness",
+                                "inner_radius",
+                            ],
+                        },
+                        {
+                            "name": "create_drill_template",
+                            "description": "1:1 paper template to mark holes, also on A4 pages",
+                            "key_params": ["pdf_path", "template", "tiled_pdf_path"],
+                        },
+                    ],
+                },
                 "macros": {
                     "description": "Macro management",
                     "tools": [

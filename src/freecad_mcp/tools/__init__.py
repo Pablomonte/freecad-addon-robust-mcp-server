@@ -13,16 +13,22 @@ Tools are organized by category:
 - macros: Macro management tools
 - view: View and screenshot tools
 - validation: Object and document validation tools
+- jobs: Background jobs for work that outlasts a request
+- assembly: Checks and outputs for assemblies (STEP, interferences, renders)
+- fabrication: Cutting DXF, flat patterns and drilling templates
 """
 
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freecad_mcp.tools.assembly import register_assembly_tools
 from freecad_mcp.tools.documents import register_document_tools
 from freecad_mcp.tools.draft import register_draft_tools
 from freecad_mcp.tools.enclosure import register_enclosure_tools
 from freecad_mcp.tools.execution import register_execution_tools
 from freecad_mcp.tools.export import register_export_tools
+from freecad_mcp.tools.fabrication import register_fabrication_tools
+from freecad_mcp.tools.jobs import register_job_tools
 from freecad_mcp.tools.macros import register_macro_tools
 from freecad_mcp.tools.objects import register_object_tools
 from freecad_mcp.tools.partdesign import register_partdesign_tools
@@ -32,11 +38,14 @@ from freecad_mcp.tools.view import register_view_tools
 
 __all__ = [
     "register_all_tools",
+    "register_assembly_tools",
     "register_document_tools",
     "register_draft_tools",
     "register_enclosure_tools",
     "register_execution_tools",
     "register_export_tools",
+    "register_fabrication_tools",
+    "register_job_tools",
     "register_macro_tools",
     "register_object_tools",
     "register_partdesign_tools",
@@ -79,3 +88,10 @@ def register_all_tools(
         get_bridge_func,
         enable_unsafe_tools=enable_unsafe_tools,
     )
+    register_job_tools(
+        mcp,
+        get_bridge_func,
+        enable_unsafe_tools=enable_unsafe_tools,
+    )
+    register_assembly_tools(mcp, get_bridge_func)
+    register_fabrication_tools(mcp, get_bridge_func)

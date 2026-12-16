@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D viewer</title>
+<style>
+  :root {
+    --bg: #eef1f4; --panel: #ffffffee; --ink: #1b2430; --muted: #5b6776;
+    --line: #cfd6de; --accent: #1f6feb; --warn: #b4540a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12171d; --panel: #1b222bee; --ink: #e6ebf1; --muted: #9aa7b6;
+      --line: #313b47; --accent: #6aa5ff; --warn: #f0a35a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12171d; --panel: #1b222bee; --ink: #e6ebf1; --muted: #9aa7b6;
+    --line: #313b47; --accent: #6aa5ff; --warn: #f0a35a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #view { position: fixed; inset: 0; touch-action: none; }
+  #view canvas { display: block; width: 100%; height: 100%; }
+  #hint { position: fixed; top: 12px; left: 16px; color: var(--muted); font-size: 13px; }
+  #panel {
+    position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 760px; margin: 0 auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  }
+  #top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  h1 { font-size: 15px; margin: 0; flex: 1 1 180px; }
+  button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line);
+           border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; min-width: 96px; }
+  #layers { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+  #layers label { display: inline-flex; gap: 5px; align-items: center; }
+  #slider { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+  #value { flex: 1; min-width: 0; accent-color: var(--accent); }
+  #readout { font-variant-numeric: tabular-nums; min-width: 90px; text-align: right; }
+  #limit { margin: 6px 0 0; color: var(--muted); font-size: 13px; min-height: 18px; }
+  #limit.hit { color: var(--warn); }
+  #error { position: fixed; inset: 0; display: none; place-items: center; padding: 24px; text-align: center; }
+  .off { display: none !important; }
+  /* ?embed: inside another page. The wheel needs Ctrl and a vertical swipe scrolls the page. */
+  body.embed #view { touch-action: pan-y; }
+  body.embed #panel { display: none; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="hint"></div>
+<div id="panel">
+  <div id="top">
+    <h1 id="title"></h1>
+    <button id="play" class="primary"></button>
+    <button id="reset"></button>
+  </div>
+  <div id="slider"><input type="range" id="value" step="any"><div id="readout"></div></div>
+  <p id="limit"></p>
+  <div id="layers"></div>
+</div>
+<div id="error"></div>
+<script>/*__THREE__*/</script>
+<script>
+const DATA = /*__DATA__*/null;
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const text = DATA.text, control = DATA.control, query = new URLSearchParams(location.search);
+  const embed = query.has("embed");
+  document.documentElement.lang = text.lang;
+  document.title = $("title").textContent = DATA.title;
+  $("hint").textContent = embed ? text.hintEmbed : text.hint;
+  $("reset").textContent = text.reset;
+  if (embed) {
+    document.body.classList.add("embed");
+    // Follow the light or dark scheme of a MkDocs Material page of the same origin
+    const sync = () => {
+      const scheme = window.parent.document.body.getAttribute("data-md-color-scheme");
+      if (scheme) document.documentElement.dataset.theme = scheme === "slate" ? "dark" : "light";
+    };
+    try {
+      sync();
+      new MutationObserver(sync).observe(window.parent.document.body,
+        { attributes: true, attributeFilter: ["data-md-color-scheme"] });
+    } catch (e) { /* another origin or a local file: keep the system scheme */ }
+  }
+  function fail() { $("error").textContent = text.noWebgl; $("error").style.display = "grid"; $("panel").classList.add("off"); }
+  if (typeof THREE === "undefined") return fail();
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: query.has("still") }); }
+  catch (e) { return fail(); }
+
+  // Scene ----------------------------------------------------------------------
+  const host = $("view"), canvas = renderer.domElement, scene = new THREE.Scene();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  host.appendChild(canvas);
+  const low = new THREE.Vector3(...DATA.box[0]), high = new THREE.Vector3(...DATA.box[1]);
+  const size = Math.max(1, low.distanceTo(high));
+  const camera = new THREE.PerspectiveCamera(32, 1, size / 500, size * 20);
+  camera.up.set(0, 0, 1);
+  scene.add(new THREE.HemisphereLight(0xf4f7fb, 0x6b6257, 0.85));
+  const sun = new THREE.DirectionalLight(0xfff4e6, 0.9), fill = new THREE.DirectionalLight(0xdfe9ff, 0.35);
+  fill.position.set(-0.4, 0.6, 1.0);
+  scene.add(sun, fill);
+  function decode(b64, Type) {
+    const raw = atob(b64), bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return new Type(bytes.buffer);
+  }
+  const groups = DATA.groups.map((g) => {
+    const node = new THREE.Group(), solid = g.opacity >= 0.99;
+    node.matrixAutoUpdate = false;
+    for (const m of g.meshes) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(decode(m.positions, Float32Array), 3));
+      geometry.setIndex(new THREE.BufferAttribute(decode(m.indices, Uint32Array), 1));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+        color: new THREE.Color(...m.color).convertSRGBToLinear(), metalness: 0.15, roughness: 0.6,
+        flatShading: true, side: THREE.DoubleSide, transparent: !solid, opacity: g.opacity, depthWrite: solid }));
+      if (!solid) mesh.renderOrder = 1;  // transparent pieces after the solid ones
+      node.add(mesh);
+      if (solid) node.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 35),
+        new THREE.LineBasicMaterial({ color: 0x1c232b, transparent: true, opacity: 0.22 })));
+    }
+    scene.add(node);
+    const label = document.createElement("label"), box = document.createElement("input");
+    box.type = "checkbox"; box.checked = true;
+    box.addEventListener("change", () => { node.visible = box.checked; });
+    label.append(box, g.name);
+    $("layers").append(label);
+    return { node, motion: g.motion };
+  });
+
+  // Motion: every group follows the same control value ---------------------------
+  const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  const turn = (m, value) => new THREE.Matrix4().makeRotationAxis(V(m.axis).normalize(), value * (m.ratio ?? 1) * Math.PI / 180);
+  const MOTIONS = {
+    fixed: () => new THREE.Matrix4(),
+    // Turns about an axis
+    rotate: (m, value) => {
+      const p = V(m.point), back = new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z);
+      return new THREE.Matrix4().makeTranslation(p.x, p.y, p.z).multiply(turn(m, value)).multiply(back);
+    },
+    // Slides along a direction, `per_unit` mm for each unit of the control
+    translate: (m, value) => {
+      const d = V(m.direction).normalize().multiplyScalar(value * (m.per_unit ?? 1));
+      return new THREE.Matrix4().makeTranslation(d.x, d.y, d.z);
+    },
+    // Is carried by a point of a turning piece without turning itself (a link bar);
+    // `components` keeps only some directions (a carriage on its guide: [0, 0, 1])
+    follow: (m, value) => {
+      const arm = V(m.point).sub(V(m.pivot)), d = arm.clone().applyMatrix4(turn(m, value)).sub(arm);
+      d.multiply(V(m.components ?? [1, 1, 1]));
+      return new THREE.Matrix4().makeTranslation(d.x, d.y, d.z);
+    },
+  };
+  let value = 0;
+  const number = (v) => v.toFixed(control.decimals).replace(".", text.decimal).replace("-", "−");
+  function pose(v) {
+    value = v;
+    for (const g of groups) { g.node.matrix.copy(MOTIONS[g.motion.type](g.motion, v)); g.node.matrixWorldNeedsUpdate = true; }
+    if (!control) return;
+    $("value").value = v;
+    $("readout").textContent = number(v) + " " + control.unit;
+    const eps = (control.max - control.min) / 500, atMax = v >= control.max - eps, atMin = v <= control.min + eps;
+    const reason = atMax ? control.max_reason : atMin ? control.min_reason : "";
+    $("limit").classList.toggle("hit", Boolean(reason));
+    $("limit").textContent = reason ? text.limit + ": " + reason
+      : text.travel + ": " + number(control.min) + " … " + number(control.max) + " " + control.unit;
+  }
+
+  // Camera: simple orbit with Z up ------------------------------------------------
+  const target = new THREE.Vector3(), orbit = { radius: size, azimuth: 0, polar: 1.25 };
+  function place() {
+    const s = Math.sin(orbit.polar);
+    camera.position.set(target.x + orbit.radius * s * Math.cos(orbit.azimuth),
+      target.y + orbit.radius * s * Math.sin(orbit.azimuth), target.z + orbit.radius * Math.cos(orbit.polar));
+    camera.lookAt(target);
+    sun.position.copy(camera.position).add(new THREE.Vector3(0, 0, size / 4));
+  }
+  function reset() {
+    target.copy(low).add(high).multiplyScalar(0.5);
+    orbit.radius = size * 2.1;
+    orbit.azimuth = (parseFloat(query.get("azimuth") ?? DATA.control?.azimuth ?? -60)) * Math.PI / 180;
+    orbit.polar = 1.2;
+    place();
+  }
+  const zoom = (k) => { orbit.radius = Math.min(size * 8, Math.max(size / 20, orbit.radius * k)); };
+  const pointers = new Map();
+  let pinch = 0;
+  const release = (e) => { pointers.delete(e.pointerId); pinch = 0; };
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, e); });
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("pointermove", (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    pointers.set(e.pointerId, e);
+    const dx = e.clientX - prev.clientX, dy = e.clientY - prev.clientY;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()], dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (pinch) zoom(pinch / dist);
+      pinch = dist;
+    } else if (e.buttons & 2 || e.shiftKey) {
+      const k = orbit.radius * 0.0011, axis = (i) => new THREE.Vector3().setFromMatrixColumn(camera.matrix, i);
+      target.addScaledVector(axis(0), -dx * k).addScaledVector(axis(1), dy * k);
+    } else {
+      orbit.azimuth -= dx * 0.006;
+      orbit.polar = Math.min(3.0, Math.max(0.12, orbit.polar - dy * 0.006));
+    }
+    place();
+  });
+  canvas.addEventListener("wheel", (e) => {
+    if (embed && !e.ctrlKey && !e.metaKey) return;  // let the page scroll
+    e.preventDefault();
+    zoom(Math.exp(e.deltaY * 0.001));
+    place();
+  }, { passive: false });
+  $("reset").addEventListener("click", reset);
+
+  // Controls ---------------------------------------------------------------------
+  let playing = false, phase = 0, last = performance.now();
+  const mid = control ? (control.max + control.min) / 2 : 0, amp = control ? (control.max - control.min) / 2 : 0;
+  const play = (on) => { playing = on; $("play").textContent = on ? text.pause : text.play; };
+  if (control) {
+    $("value").min = control.min; $("value").max = control.max;
+    $("play").addEventListener("click", () => {
+      if (!playing) phase = Math.asin(Math.max(-1, Math.min(1, (value - mid) / amp)));
+      play(!playing);
+    });
+    $("value").addEventListener("input", () => { play(false); pose(parseFloat($("value").value)); });
+    // ?at=-12.5 shows a fixed position, for review or a capture
+    play(!query.has("at"));
+    pose(query.has("at") ? Math.max(control.min, Math.min(control.max, parseFloat(query.get("at")) || 0)) : mid);
+  } else {
+    for (const id of ["play", "slider", "limit"]) $(id).classList.add("off");
+    pose(0);
+  }
+  function resize() {
+    const w = host.clientWidth, h = host.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+  reset();
+  let visible = true;  // do not draw while scrolled out of the host page
+  if ("IntersectionObserver" in window) new IntersectionObserver((e) => { visible = e[0].isIntersecting; }).observe(canvas);
+  requestAnimationFrame(function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (visible) {
+      if (playing) { phase += dt * 2 * Math.PI / control.cycle_s; pose(mid + amp * Math.sin(phase)); }
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(frame);
+  });
+})();
+</script>
+</body>
+</html>

@@ -193,6 +193,10 @@ convention = "google"
     "SIM117", # Allow nested with statements
     "B017",   # Allow blind exception catch in tests
 ]
+"src/freecad_mcp/payloads/*.py" = [
+    "ANN",    # Don't require annotations - FreeCAD objects have no useful types
+    "PLR0912",# Allow many branches - each payload is a self-contained script
+]
 # FreeCAD macros have relaxed rules - they are standalone GUI scripts
 # But still require essential docstrings (module, class, public function)
 "**/*.FCMacro" = [
@@ -285,6 +289,11 @@ warn_return_any = false
 disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
+# Scripts sent to FreeCAD, whose stubs do not cover what they use
+module = "freecad_mcp.payloads.*"
+ignore_errors = true
+
+[[tool.mypy.overrides]]
 module = "freecad_mcp.server"
 disallow_untyped_decorators = false
 disallow_untyped_defs = false
@@ -318,6 +327,9 @@ omit = [
     "src/freecad_mcp/bridge/embedded.py",
     "src/freecad_mcp/bridge/socket.py",
     "src/freecad_mcp/bridge/xmlrpc.py",
+    # Payloads run inside FreeCAD's interpreter; covered by
+    # tests/integration/test_e2e_fabrication.py.
+    "src/freecad_mcp/payloads/*",
 ]
 
 [tool.coverage.report]

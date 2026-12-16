@@ -35,6 +35,7 @@ def register_prompts(
         {
             "execute_python",
             "safe_execute",
+            "start_python_job",
             "list_macros",
             "run_macro",
             "create_macro",
@@ -760,9 +761,44 @@ Use the `{info["tool"]}` tool with parameters:
 4. Consider using `fit_all` and `get_screenshot` to verify visually
 
 ## Post-Export
+- For assemblies, use `export_verified_step` instead: it compares every piece after export
 - Verify the exported file exists
 - Check file size is reasonable
 - Test import in target application if possible
+"""
+
+    @mcp.prompt()
+    @_conditional_sanitize
+    async def fabrication_guide() -> str:
+        """Guide for taking an assembly from the model to the workshop.
+
+        Returns:
+            Order of work, tools and the mistakes that cost the most.
+        """
+        return """# From the Model to the Workshop
+
+## Order
+1. Check: `check_interferences`, then `check_motion_clearance` for whatever moves
+2. Count: `get_parts_list` against the bill of materials
+3. Freeze: work on a saved copy of the document and note its SHA-256
+4. Derive: `export_verified_step`, `render_views`, `export_html_viewer`
+5. Cut: `create_cut_dxf` or `export_face_dxf`, then `inspect_dxf` and `preview_dxf`
+6. Mark: `create_drill_template` at 1:1
+
+## Long Work
+- A request waits 30 seconds and the code goes on in FreeCAD after it: never repeat it
+- Pass `background=True` and follow with `wait_for_job`
+- Use `start_python_job` for your own scripts
+- `responsive` silence means FreeCAD is busy inside one long operation, not hung
+
+## What Goes Wrong
+- `Shape.BoundBox` may come from the display mesh: use `optimalBoundingBox(False, False)`
+- `obj.Shape` leaves out the placement of the groups above the object
+- An assembly without interferences at rest may rub halfway through its travel
+- Modeled threads make viewers huge: list them in `simplify`
+- A DXF with SOLID entities loses them in FreeCAD; units other than mm ruin the part
+- Dimension from one corner that can be found on the real part, with a single zero
+- Ask for, or measure, the real size of bought parts before cutting around them
 """
 
     @mcp.prompt()
