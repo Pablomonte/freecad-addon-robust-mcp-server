@@ -107,6 +107,7 @@ dev = [
 
 [project.scripts]
 freecad-mcp = "freecad_mcp.server:main"
+freecad-bridge = "freecad_mcp.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/spkane/freecad-robust-mcp-and-more"
