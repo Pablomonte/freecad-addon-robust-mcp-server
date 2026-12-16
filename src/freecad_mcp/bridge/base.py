@@ -10,6 +10,7 @@ Based on learnings from existing implementations:
 - contextform: Comprehensive CAD operations
 """
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
@@ -62,6 +63,68 @@ class ExecutionResult:
     execution_time_ms: float
     error_type: str | None = None
     error_traceback: str | None = None
+
+
+@dataclass
+class JobInfo:
+    """State of a background job.
+
+    Attributes:
+        job_id: Identifier returned when the job was started.
+        state: ``queued``, ``running``, ``succeeded``, ``failed`` or ``unknown``
+            (FreeCAD does not know the job, for example after a restart).
+        label: Human-readable description.
+        elapsed_s: Seconds running, or total duration once finished.
+        responsive: False if FreeCAD did not answer the query in time. A single
+            long native call (a STEP export, a boolean) holds Python's global
+            lock, so silence means busy, not dead.
+        result: The value assigned to `_result_`, once succeeded.
+        stdout: Captured standard output.
+        stderr: Captured standard error.
+        error_type: Type of exception if failed.
+        error_message: Exception message if failed.
+        error_traceback: Full traceback if failed.
+    """
+
+    job_id: str
+    state: str
+    label: str = ""
+    elapsed_s: float = 0.0
+    responsive: bool = True
+    result: Any = None
+    stdout: str = ""
+    stderr: str = ""
+    error_type: str | None = None
+    error_message: str | None = None
+    error_traceback: str | None = None
+
+    @property
+    def finished(self) -> bool:
+        """Whether the job will not change state any more."""
+        return self.state in {"succeeded", "failed", "unknown"}
+
+    @classmethod
+    def from_wire(cls, job_id: str, data: dict[str, Any]) -> "JobInfo":
+        """Build the object from the dictionary sent by the FreeCAD bridge."""
+        if not data.get("found"):
+            return cls(
+                job_id=job_id,
+                state="unknown",
+                error_message="FreeCAD does not know this job (was it restarted?)",
+            )
+        raw = data.get("result_json")
+        return cls(
+            job_id=job_id,
+            state=data.get("state", "unknown"),
+            label=data.get("label", ""),
+            elapsed_s=data.get("elapsed_s", 0.0),
+            result=json.loads(raw) if raw else None,
+            stdout=data.get("stdout", ""),
+            stderr=data.get("stderr", ""),
+            error_type=data.get("error_type"),
+            error_message=data.get("error_message"),
+            error_traceback=data.get("error_traceback"),
+        )
 
 
 @dataclass
@@ -301,6 +364,31 @@ class FreecadBridge(ABC):
         Returns:
             ExecutionResult with success status, output, and any errors.
         """
+
+    # =========================================================================
+    # Background jobs
+    # =========================================================================
+    # Not abstract: a bridge without jobs is still a valid bridge.
+
+    async def start_job(self, code: str, label: str = "") -> str:
+        """Run code in FreeCAD without waiting for it.
+
+        Args:
+            code: Python code to execute. Assign `_result_` to return data.
+            label: Human-readable description.
+
+        Returns:
+            Job identifier for `get_job`.
+        """
+        raise NotImplementedError("This bridge does not support background jobs")
+
+    async def get_job(self, job_id: str) -> JobInfo:
+        """Return the state of a job and, once finished, its result."""
+        raise NotImplementedError("This bridge does not support background jobs")
+
+    async def list_jobs(self) -> list[JobInfo]:
+        """Return the known jobs, oldest first, without their results."""
+        raise NotImplementedError("This bridge does not support background jobs")
 
     # =========================================================================
     # Document Management

@@ -14,7 +14,8 @@ import io
 import os
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from freecad_mcp.bridge.base import (
     DocumentInfo,
     ExecutionResult,
     FreecadBridge,
+    JobInfo,
     MacroInfo,
     ObjectInfo,
     ScreenshotResult,
@@ -53,6 +55,7 @@ class EmbeddedBridge(FreecadBridge):
         self._fc_module: Any = None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="freecad")
         self._connected = False
+        self._jobs: dict[str, tuple[str, Future[ExecutionResult]]] = {}
 
     async def connect(self) -> None:
         """Import and initialize FreeCAD.
@@ -137,6 +140,40 @@ class EmbeddedBridge(FreecadBridge):
 
         return result
 
+    async def start_job(self, code: str, label: str = "") -> str:
+        """Run code in FreeCAD without waiting for it."""
+        if not self._connected:
+            msg = "FreeCAD bridge not connected"
+            raise ConnectionError(msg)
+        job_id = uuid.uuid4().hex[:12]
+        self._jobs[job_id] = (label, self._executor.submit(self._execute_code, code))
+        return job_id
+
+    async def get_job(self, job_id: str) -> JobInfo:
+        """Return the state of a job and, once finished, its result."""
+        if job_id not in self._jobs:
+            return JobInfo.from_wire(job_id, {"found": False})
+        label, future = self._jobs[job_id]
+        if not future.done():
+            state = "running" if future.running() else "queued"
+            return JobInfo(job_id=job_id, state=state, label=label)
+        outcome = future.result()
+        return JobInfo(
+            job_id=job_id,
+            state="succeeded" if outcome.success else "failed",
+            label=label,
+            elapsed_s=round(outcome.execution_time_ms / 1000, 2),
+            result=outcome.result,
+            stdout=outcome.stdout,
+            stderr=outcome.stderr,
+            error_type=outcome.error_type,
+            error_traceback=outcome.error_traceback,
+        )
+
+    async def list_jobs(self) -> list[JobInfo]:
+        """Return the known jobs, oldest first."""
+        return [await self.get_job(job_id) for job_id in self._jobs]
+
     def _execute_code(self, code: str) -> ExecutionResult:
         """Execute code synchronously (runs in thread pool)."""
         start = time.perf_counter()
@@ -174,7 +211,7 @@ class EmbeddedBridge(FreecadBridge):
                 execution_time_ms=elapsed,
             )
 
-        except Exception as e:
+        except (Exception, SystemExit) as e:
             import traceback
 
             elapsed = (time.perf_counter() - start) * 1000

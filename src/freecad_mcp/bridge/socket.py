@@ -22,6 +22,7 @@ from freecad_mcp.bridge.base import (
     DocumentInfo,
     ExecutionResult,
     FreecadBridge,
+    JobInfo,
     MacroInfo,
     ObjectInfo,
     ScreenshotResult,
@@ -32,6 +33,10 @@ from freecad_mcp.bridge.base import (
 DEFAULT_SOCKET_HOST = "localhost"
 DEFAULT_SOCKET_PORT = 9876
 DEFAULT_TIMEOUT = 30.0
+JOB_QUERY_TIMEOUT = 10.0
+# Extra time for the bridge's own timeout answer to arrive before giving up here
+TIMEOUT_GRACE = 2.0
+METHOD_NOT_FOUND = -32601
 
 
 class JsonRpcError(Exception):
@@ -91,6 +96,7 @@ class SocketBridge(FreecadBridge):
         self._writer: asyncio.StreamWriter | None = None
         self._connected = False
         self._lock = asyncio.Lock()
+        self._abandoned: set[str] = set()
 
     async def connect(self) -> None:
         """Establish connection to FreeCAD socket server.
@@ -141,12 +147,15 @@ class SocketBridge(FreecadBridge):
         self,
         method: str,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109 - applied to the read below
     ) -> Any:
         """Send a JSON-RPC request and wait for response.
 
         Args:
             method: Method name to call.
             params: Method parameters.
+            timeout: Seconds to wait for the response. Defaults to the
+                bridge timeout.
 
         Returns:
             Result from the JSON-RPC response.
@@ -177,18 +186,7 @@ class SocketBridge(FreecadBridge):
                 self._writer.write(request_data)
                 await self._writer.drain()
 
-                # Read response
-                response_data = await asyncio.wait_for(
-                    self._reader.readline(),
-                    timeout=self._timeout,
-                )
-
-                if not response_data:
-                    self._connected = False
-                    msg = "Connection closed by server"
-                    raise ConnectionError(msg)
-
-                response = json.loads(response_data.decode("utf-8"))
+                response = await self._read_response(timeout or self._timeout)
 
                 # Check for error
                 if "error" in response:
@@ -201,7 +199,11 @@ class SocketBridge(FreecadBridge):
 
                 return response.get("result")
 
-            except TimeoutError as e:
+            except (TimeoutError, asyncio.CancelledError) as e:
+                # The answer may still arrive: skip it when reading the next one
+                self._abandoned.add(request_id)
+                if isinstance(e, asyncio.CancelledError):
+                    raise
                 msg = "Request timed out"
                 raise ConnectionError(msg) from e
             except json.JSONDecodeError as e:
@@ -213,11 +215,37 @@ class SocketBridge(FreecadBridge):
                     # Try to reconnect
                     try:
                         await self.connect()
-                        return await self._send_request(method, params)
+                        return await self._send_request(method, params, timeout)
                     except Exception:
                         pass
                 msg = f"Connection lost: {e}"
                 raise ConnectionError(msg) from e
+
+    async def _read_response(
+        self,
+        timeout: float,  # noqa: ASYNC109 - covers several reads
+    ) -> dict[str, Any]:
+        """Read the next response, skipping those of requests that timed out.
+
+        Args:
+            timeout: Seconds to wait for each line.
+
+        Returns:
+            The decoded JSON-RPC response.
+        """
+        if self._reader is None:
+            msg = "Not connected to socket server"
+            raise ConnectionError(msg)
+        while True:
+            data = await asyncio.wait_for(self._reader.readline(), timeout=timeout)
+            if not data:
+                self._connected = False
+                msg = "Connection closed by server"
+                raise ConnectionError(msg)
+            response: dict[str, Any] = json.loads(data.decode("utf-8"))
+            if response.get("id") not in self._abandoned:
+                return response
+            self._abandoned.discard(response["id"])
 
     async def ping(self) -> float:
         """Ping FreeCAD to check connection and measure latency.
@@ -286,8 +314,12 @@ class SocketBridge(FreecadBridge):
 
         try:
             result = await asyncio.wait_for(
-                self._send_request("execute", {"code": code}),
-                timeout=timeout_ms / 1000,
+                self._send_request(
+                    "execute",
+                    {"code": code, "timeout_ms": timeout_ms},
+                    timeout=timeout_ms / 1000 + TIMEOUT_GRACE,
+                ),
+                timeout=timeout_ms / 1000 + TIMEOUT_GRACE,
             )
             elapsed = (time.perf_counter() - start) * 1000
 
@@ -299,7 +331,9 @@ class SocketBridge(FreecadBridge):
                     stderr=result.get("stderr", ""),
                     execution_time_ms=elapsed,
                     error_type=result.get("error_type"),
-                    error_traceback=result.get("error_traceback"),
+                    # Timeouts have a message but no traceback
+                    error_traceback=result.get("error_traceback")
+                    or result.get("error_message"),
                 )
             else:
                 return ExecutionResult(
@@ -338,6 +372,47 @@ class SocketBridge(FreecadBridge):
                 execution_time_ms=0,
                 error_type="ConnectionError",
             )
+
+    # =========================================================================
+    # Background jobs
+    # =========================================================================
+
+    async def _call_job_method(
+        self, method: str, params: dict[str, Any] | None = None
+    ) -> Any:
+        """Call a job method, translating an outdated bridge into a clear error."""
+        try:
+            return await self._send_request(method, params, timeout=JOB_QUERY_TIMEOUT)
+        except JsonRpcError as e:
+            if e.code == METHOD_NOT_FOUND:
+                msg = (
+                    "The bridge running in FreeCAD has no job support. "
+                    "Update the Robust MCP Bridge addon and restart FreeCAD."
+                )
+                raise NotImplementedError(msg) from e
+            raise
+
+    async def start_job(self, code: str, label: str = "") -> str:
+        """Run code in FreeCAD without waiting for it."""
+        answer = await self._call_job_method(
+            "start_job", {"code": code, "label": label}
+        )
+        return str(answer["job_id"])
+
+    async def get_job(self, job_id: str) -> JobInfo:
+        """Return the state of a job and, once finished, its result."""
+        try:
+            data = await self._call_job_method("get_job", {"job_id": job_id})
+        except ConnectionError as e:
+            if isinstance(e.__cause__, TimeoutError):
+                return JobInfo(job_id=job_id, state="running", responsive=False)
+            raise
+        return JobInfo.from_wire(job_id, data)
+
+    async def list_jobs(self) -> list[JobInfo]:
+        """Return the known jobs, oldest first, without their results."""
+        jobs = await self._call_job_method("list_jobs")
+        return [JobInfo.from_wire(j["job_id"], j) for j in jobs]
 
     # =========================================================================
     # Document Management

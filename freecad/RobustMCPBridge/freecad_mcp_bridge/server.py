@@ -31,7 +31,9 @@ import time
 import traceback
 import uuid
 import weakref
+import xmlrpc.client
 import xmlrpc.server
+from collections import OrderedDict
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Any
 
@@ -124,6 +126,9 @@ DEFAULT_XMLRPC_PORT = 9875
 QUEUE_POLL_INTERVAL_MS = 50
 STATUS_UPDATE_INTERVAL_MS = 5000  # Update status bar every 5 seconds
 HEADLESS_POLL_INTERVAL_S = 0.1  # Headless mode poll interval in seconds
+DEFAULT_EXECUTE_TIMEOUT_MS = 30000
+MAX_EXECUTE_TIMEOUT_MS = 600000  # Longer work belongs in a job
+MAX_FINISHED_JOBS = 50  # Finished jobs kept for later queries
 
 
 def _get_qt_core() -> Any:
@@ -160,6 +165,7 @@ class ExecutionRequest:
         code: str,
         timeout_ms: int = 30000,
         request_id: str | None = None,
+        label: str = "",
     ) -> None:
         """Initialize execution request.
 
@@ -167,12 +173,24 @@ class ExecutionRequest:
             code: Python code to execute.
             timeout_ms: Execution timeout in milliseconds.
             request_id: Optional request ID for tracking.
+            label: Human-readable description (used by jobs).
         """
         self.code = code
         self.timeout_ms = timeout_ms
         self.request_id = request_id
+        self.label = label
+        self.created = time.time()
+        self.started: float | None = None
+        self.finished: float | None = None
         self.result: dict[str, Any] | None = None
         self.completed = threading.Event()
+
+    @property
+    def state(self) -> str:
+        """Return ``queued``, ``running``, ``succeeded`` or ``failed``."""
+        if self.completed.is_set():
+            return "succeeded" if (self.result or {}).get("success") else "failed"
+        return "running" if self.started is not None else "queued"
 
 
 class FreecadMCPPlugin:
@@ -223,6 +241,12 @@ class FreecadMCPPlugin:
 
         # Queue-based execution for thread safety (learned from neka-nat)
         self._request_queue: queue.Queue[ExecutionRequest] = queue.Queue()
+
+        # Jobs: requests that nobody waits for. Their state is read from the
+        # server threads, without going through the (busy) main thread.
+        self._jobs: OrderedDict[str, ExecutionRequest] = OrderedDict()
+        self._jobs_lock = threading.Lock()
+        self._job_running = False
         self._timer = None
         self._queue_thread: threading.Thread | None = None
         self._headless = False
@@ -734,19 +758,29 @@ class FreecadMCPPlugin:
         This method is called periodically by a Qt timer to ensure
         GUI operations happen on the main thread.
         """
+        # A job may process Qt events (Gui.updateGui() while rendering), which
+        # fires this timer again. Do not start another request in the middle of it.
+        if self._job_running:
+            return
+
         while not self._request_queue.empty():
             try:
                 request = self._request_queue.get_nowait()
-                result = self._execute_code_sync(request.code)
-                request.result = result
-                request.completed.set()
-                # Track request for status bar
-                self._record_request()
             except queue.Empty:
                 break
+            try:
+                self._job_running = request.request_id is not None
+                request.started = time.time()
+                request.result = self._execute_code_sync(request.code)
+                # Track request for status bar
+                self._record_request()
             except Exception as e:
                 if FREECAD_AVAILABLE:
                     FreeCAD.Console.PrintError(f"Queue processing error: {e}\n")
+            finally:
+                self._job_running = False
+                request.finished = time.time()
+                request.completed.set()
 
     def _execute_via_queue(
         self,
@@ -779,6 +813,93 @@ class FreecadMCPPlugin:
                 "error_message": f"Execution timed out after {timeout_ms}ms",
                 "execution_time_ms": timeout_ms,
             }
+
+    # =========================================================================
+    # Jobs (long-running code)
+    # =========================================================================
+
+    def start_job(self, code: str, label: str = "") -> str:
+        """Queue code to run on the main thread and return without waiting.
+
+        ``execute`` blocks the client until the code finishes or times out, and
+        exports, interference checks or renders of real assemblies take minutes.
+        A job takes its turn in the same queue, so it is as safe for the GUI as
+        ``execute``; only the waiting is different.
+
+        Args:
+            code: Python code to execute.
+            label: Human-readable description.
+
+        Returns:
+            Job identifier for ``get_job``.
+        """
+        job_id = uuid.uuid4().hex[:12]
+        request = ExecutionRequest(code, request_id=job_id, label=label)
+        with self._jobs_lock:
+            self._jobs[job_id] = request
+            finished = [k for k, r in self._jobs.items() if r.completed.is_set()]
+            for old in finished[: max(0, len(finished) - MAX_FINISHED_JOBS)]:
+                del self._jobs[old]
+        self._request_queue.put(request)
+        return job_id
+
+    def get_job(self, job_id: str) -> dict[str, Any]:
+        """Return the state of a job, and its result once it has finished.
+
+        The result travels as JSON text (``result_json``): XML-RPC rejects
+        integers over 32 bits and non-string keys.
+
+        Args:
+            job_id: Identifier returned by ``start_job``.
+
+        Returns:
+            Dictionary with ``found`` and, if found, ``state``, timings,
+            ``result_json``, ``stdout``, ``stderr`` and the error fields.
+        """
+        with self._jobs_lock:
+            request = self._jobs.get(job_id)
+        if request is None:
+            return {"found": False, "job_id": job_id}
+        return {**self._job_summary(job_id, request), **self._job_outcome(request)}
+
+    def list_jobs(self) -> list[dict[str, Any]]:
+        """Return the summary of every known job, oldest first."""
+        with self._jobs_lock:
+            jobs = list(self._jobs.items())
+        return [self._job_summary(job_id, request) for job_id, request in jobs]
+
+    @staticmethod
+    def _job_summary(job_id: str, request: ExecutionRequest) -> dict[str, Any]:
+        """Return identification, state and elapsed time of a job."""
+        elapsed = 0.0
+        if request.started is not None:
+            elapsed = (request.finished or time.time()) - request.started
+        return {
+            "found": True,
+            "job_id": job_id,
+            "label": request.label,
+            "state": request.state,
+            "created": request.created,
+            "elapsed_s": round(elapsed, 2),
+        }
+
+    @staticmethod
+    def _job_outcome(request: ExecutionRequest) -> dict[str, Any]:
+        """Return result, output and error of a finished job."""
+        if not request.completed.is_set():
+            return {}
+        result = request.result or {
+            "error_type": "InternalError",
+            "error_message": "The job ended without a result",
+        }
+        return {
+            "result_json": json.dumps(result.get("result"), default=str),
+            "stdout": result.get("stdout", ""),
+            "stderr": result.get("stderr", ""),
+            "error_type": result.get("error_type"),
+            "error_message": result.get("error_message"),
+            "error_traceback": result.get("error_traceback"),
+        }
 
     def _execute_code_sync(self, code: str) -> dict[str, Any]:
         """Execute Python code synchronously (call on main thread only).
@@ -817,7 +938,9 @@ class FreecadMCPPlugin:
                 "execution_time_ms": elapsed,
             }
 
-        except Exception as e:
+        # SystemExit is not an Exception: a script that calls sys.exit() (or
+        # unittest.main()) would otherwise take FreeCAD and the bridge with it.
+        except (Exception, SystemExit) as e:
             elapsed = (time.perf_counter() - start) * 1000
             return {
                 "success": False,
@@ -977,6 +1100,23 @@ class FreecadMCPPlugin:
                 "result": result,
             }
 
+        # Jobs: answered from this thread, the main one may be busy
+        job_methods = {
+            "start_job": lambda: {
+                "job_id": self.start_job(
+                    params.get("code", ""), params.get("label", "")
+                )
+            },
+            "get_job": lambda: self.get_job(params.get("job_id", "")),
+            "list_jobs": self.list_jobs,
+        }
+        if method in job_methods:
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "result": job_methods[method](),
+            }
+
         # Unknown method
         return {
             "jsonrpc": "2.0",
@@ -1087,6 +1227,9 @@ class FreecadMCPPlugin:
             self._xmlrpc_get_instance_id, "get_instance_id"
         )  # type: ignore[arg-type]
         self._xmlrpc_server.register_function(self._xmlrpc_get_view, "get_view")  # type: ignore[arg-type]
+        self._xmlrpc_server.register_function(self._xmlrpc_start_job, "start_job")  # type: ignore[arg-type]
+        self._xmlrpc_server.register_function(self._xmlrpc_get_job, "get_job")  # type: ignore[arg-type]
+        self._xmlrpc_server.register_function(self._xmlrpc_list_jobs, "list_jobs")  # type: ignore[arg-type]
 
         while self._running:
             try:
@@ -1112,14 +1255,23 @@ class FreecadMCPPlugin:
         return {"instance_id": self._instance_id}
 
     def _xmlrpc_execute(
-        self, code: str, token: str | None = None
+        self,
+        code: str,
+        token: str | None = None,
+        timeout_ms: int = DEFAULT_EXECUTE_TIMEOUT_MS,
     ) -> dict[str, Any]:
         """XML-RPC execute handler (neka-nat compatible).
+
+        The XML-RPC server attends one request at a time: while ``execute``
+        waits, not even ``ping`` gets an answer. Use ``start_job`` for work that
+        takes more than a few seconds.
 
         Args:
             code: Python code to execute.
             token: Bridge authentication token. Required when the server has
                 been configured with a token (the default after start()).
+            timeout_ms: How long to wait for the result. The code keeps running
+                in FreeCAD after the timeout.
 
         Returns:
             Execution result dictionary.
@@ -1133,7 +1285,32 @@ class FreecadMCPPlugin:
                 "execution_time_ms": 0,
                 "error_type": "AuthenticationError",
             }
-        return self._execute_via_queue(code, 30000)
+        timeout_ms = max(1, min(int(timeout_ms), MAX_EXECUTE_TIMEOUT_MS))
+        return self._execute_via_queue(code, timeout_ms)
+
+    def _require_token(self, token: str | None) -> None:
+        """Raise an XML-RPC fault unless the token is valid."""
+        if not self._verify_bridge_token(token):
+            raise xmlrpc.client.Fault(
+                401, "Authentication required: provide a valid bridge token"
+            )
+
+    def _xmlrpc_start_job(
+        self, code: str, label: str = "", token: str | None = None
+    ) -> dict[str, Any]:
+        """XML-RPC start_job handler. Returns ``{"job_id": ...}``."""
+        self._require_token(token)
+        return {"job_id": self.start_job(code, label)}
+
+    def _xmlrpc_get_job(self, job_id: str, token: str | None = None) -> dict[str, Any]:
+        """XML-RPC get_job handler."""
+        self._require_token(token)
+        return self.get_job(job_id)
+
+    def _xmlrpc_list_jobs(self, token: str | None = None) -> list[dict[str, Any]]:
+        """XML-RPC list_jobs handler."""
+        self._require_token(token)
+        return self.list_jobs()
 
     # Valid view types for screenshot capture
     _VALID_VIEW_TYPES = frozenset(

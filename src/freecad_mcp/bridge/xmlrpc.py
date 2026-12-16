@@ -29,6 +29,7 @@ from freecad_mcp.bridge.base import (
     DocumentInfo,
     ExecutionResult,
     FreecadBridge,
+    JobInfo,
     MacroInfo,
     ObjectInfo,
     ScreenshotResult,
@@ -39,6 +40,29 @@ from freecad_mcp.bridge.base import (
 DEFAULT_XMLRPC_HOST = "localhost"
 DEFAULT_XMLRPC_PORT = 9875
 DEFAULT_TIMEOUT = 30.0
+DEFAULT_EXECUTE_TIMEOUT_MS = 30000
+JOB_QUERY_TIMEOUT = 10.0
+# Extra time for the bridge's own timeout answer to arrive before giving up here
+TIMEOUT_GRACE = 2.0
+
+
+class TimeoutTransport(xmlrpc.client.Transport):
+    """XML-RPC transport with a socket timeout (the standard one waits forever)."""
+
+    def __init__(self, timeout: float) -> None:
+        """Initialize the transport.
+
+        Args:
+            timeout: Socket timeout in seconds.
+        """
+        super().__init__()
+        self._socket_timeout = timeout
+
+    def make_connection(self, host: Any) -> Any:
+        """Return the HTTP connection with the timeout applied."""
+        connection = super().make_connection(host)
+        connection.timeout = self._socket_timeout
+        return connection
 
 
 class AuthenticatedXmlRpcProxy:
@@ -305,15 +329,23 @@ The FreeCAD Robust MCP Bridge server is not running. To fix this:
 
         loop = asyncio.get_event_loop()
         start = time.perf_counter()
-        proxy = self._proxy  # Local reference for lambda
+        proxy = self._proxy  # Local reference for the closure
+
+        def call() -> Any:
+            if timeout_ms == DEFAULT_EXECUTE_TIMEOUT_MS:
+                return proxy.execute(code, self._token)
+            try:
+                return proxy.execute(code, self._token, timeout_ms)
+            except xmlrpc.client.Fault as e:
+                # Bridges before the timeout argument always wait 30 s
+                if "positional argument" not in e.faultString:
+                    raise
+                return proxy.execute(code, self._token)
 
         try:
             result = await asyncio.wait_for(
-                loop.run_in_executor(
-                    None,
-                    lambda: proxy.execute(code, self._token),
-                ),
-                timeout=timeout_ms / 1000,
+                loop.run_in_executor(None, call),
+                timeout=timeout_ms / 1000 + TIMEOUT_GRACE,
             )
             elapsed = (time.perf_counter() - start) * 1000
 
@@ -326,7 +358,9 @@ The FreeCAD Robust MCP Bridge server is not running. To fix this:
                     stderr=result.get("stderr", ""),
                     execution_time_ms=elapsed,
                     error_type=result.get("error_type"),
-                    error_traceback=result.get("error_traceback"),
+                    # Timeouts have a message but no traceback
+                    error_traceback=result.get("error_traceback")
+                    or result.get("error_message"),
                 )
             else:
                 # Simple result format
@@ -357,6 +391,55 @@ The FreeCAD Robust MCP Bridge server is not running. To fix this:
                 execution_time_ms=elapsed,
                 error_type=type(e).__name__,
             )
+
+    # =========================================================================
+    # Background jobs
+    # =========================================================================
+
+    async def _call_job_method(self, method: str, *args: Any) -> Any:
+        """Call a job method over its own connection, with a socket timeout.
+
+        `self._proxy` keeps a single HTTP connection: if an `execute` is still
+        waiting on it, a second call would fail instead of being answered.
+        """
+
+        def call() -> Any:
+            proxy = xmlrpc.client.ServerProxy(
+                self._server_url,
+                allow_none=True,
+                transport=TimeoutTransport(JOB_QUERY_TIMEOUT),
+            )
+            with proxy:
+                return getattr(proxy, method)(*args, self._token)
+
+        try:
+            return await asyncio.get_event_loop().run_in_executor(None, call)
+        except xmlrpc.client.Fault as e:
+            if "is not supported" in e.faultString:
+                msg = (
+                    "The bridge running in FreeCAD has no job support. "
+                    "Update the Robust MCP Bridge addon and restart FreeCAD."
+                )
+                raise NotImplementedError(msg) from e
+            raise ConnectionError(e.faultString) from e
+
+    async def start_job(self, code: str, label: str = "") -> str:
+        """Run code in FreeCAD without waiting for it."""
+        answer = await self._call_job_method("start_job", code, label)
+        return str(answer["job_id"])
+
+    async def get_job(self, job_id: str) -> JobInfo:
+        """Return the state of a job and, once finished, its result."""
+        try:
+            data = await self._call_job_method("get_job", job_id)
+        except TimeoutError:
+            return JobInfo(job_id=job_id, state="running", responsive=False)
+        return JobInfo.from_wire(job_id, data)
+
+    async def list_jobs(self) -> list[JobInfo]:
+        """Return the known jobs, oldest first, without their results."""
+        jobs = await self._call_job_method("list_jobs")
+        return [JobInfo.from_wire(j["job_id"], j) for j in jobs]
 
     # =========================================================================
     # Document Management

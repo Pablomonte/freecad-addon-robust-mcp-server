@@ -1,5 +1,16 @@
 # Robust MCP Bridge Workbench Release Notes
 
+## Unreleased
+
+### Added
+
+- **Jobs**: `start_job`, `get_job` and `list_jobs` over XML-RPC and JSON-RPC, for code that takes longer than a request
+- **`execute` accepts a timeout** over XML-RPC, up to 10 minutes
+
+### Fixed
+
+- **`sys.exit()` in a script** no longer ends FreeCAD: it is reported as an error
+
 ## Version 0.6.2 (2026-01-18)
 
 This release fixes some auto-start issues and improves the overall startup experience across all supported modes.
