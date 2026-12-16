@@ -1,11 +1,11 @@
 # Tools Reference
 
-The FreeCAD Robust MCP Server provides 144 tools by default and 152 with the
+The FreeCAD Robust MCP Server provides 162 tools by default and 171 with the
 unsafe tool set explicitly enabled. This page provides a quick reference
 organized by category.
 
 !!! warning "Unsafe tools"
-    `execute_python`, `safe_execute`, and all six macro tools are hidden by
+    `execute_python`, `safe_execute`, `start_python_job`, and all six macro tools are hidden by
     default because they can execute or persist arbitrary host code. They are
     not sandboxed. Set `FREECAD_ENABLE_UNSAFE_TOOLS=true` only for a trusted,
     isolated environment.
@@ -34,6 +34,9 @@ For detailed documentation including parameters and examples, see [MCP Tools Ref
 | [Validation](#validation-tools)                 | 4     | Object/document health checking      |
 | [View & Display](#view-tools)                   | 11    | View control, screenshots (GUI only) |
 | [Export/Import](#export-tools)                  | 7     | File format conversion               |
+| [Jobs](#job-tools)                              | 4     | Work that takes minutes              |
+| [Assembly](#assembly-tools)                     | 6     | Checks, verified STEP, figures       |
+| [Fabrication](#fabrication-tools)               | 6     | Cutting DXF, templates, sheet metal  |
 | [Macros](#macro-tools)                          | 6     | Macro management                     |
 | [Utility](#utility-tools)                       | 7     | Undo/redo, parts library             |
 
@@ -404,6 +407,47 @@ Tools marked with **GUI** only work when FreeCAD is running in GUI mode.
 | `export_iges` | Export to IGES format              |
 | `import_step` | Import STEP files                  |
 | `import_stl`  | Import STL files                   |
+
+---
+
+## Job Tools
+
+FreeCAD answers within 30 seconds or not at all. For longer work, start a job and ask about it.
+
+| Tool               | Description                                             |
+| ------------------ | ------------------------------------------------------- |
+| `start_python_job` | Start Python code or a script without waiting (opt-in)  |
+| `get_job_status`   | State of a background job, and its result once finished |
+| `wait_for_job`     | Wait for a background job                               |
+| `list_jobs`        | List the jobs known to FreeCAD                          |
+
+---
+
+## Assembly Tools
+
+They only read the document. All accept `background=true`. See the [fabrication guide](fabrication.md).
+
+| Tool                     | Description                                                        |
+| ------------------------ | ------------------------------------------------------------------ |
+| `export_verified_step`   | STEP with names and colors, compared piece by piece with the model |
+| `check_interferences`    | Pieces that occupy the same space                                  |
+| `check_motion_clearance` | Collisions and smallest gap along a movement                       |
+| `get_parts_list`         | Count pieces, joining the identical ones                           |
+| `render_views`           | Framed and trimmed figures of chosen pieces                        |
+| `export_html_viewer`     | One HTML file with a 3D view that can move                         |
+
+---
+
+## Fabrication Tools
+
+| Tool                     | Description                                                       |
+| ------------------------ | ----------------------------------------------------------------- |
+| `create_cut_dxf`         | 1:1 cutting DXF with a layer per operation                        |
+| `export_face_dxf`        | Cutting DXF of a flat face, telling through holes from blind ones |
+| `inspect_dxf`            | What a DXF contains and what its readers will miss                |
+| `preview_dxf`            | Draw a DXF as an image                                            |
+| `calculate_flat_pattern` | What to cut and where to fold a sheet metal profile               |
+| `create_drill_template`  | 1:1 paper template to mark holes, also on A4 pages                |
 
 ---
 

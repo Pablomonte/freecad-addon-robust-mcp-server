@@ -23,6 +23,9 @@ The FreeCAD Robust MCP Server exposes tools organized into the following categor
 | [Macros](#macro-tools)          | Macro management                 | 6          |
 | **Total**                       |                                  | **85**     |
 
+Jobs, assembly and fabrication tools are described in the
+[fabrication guide](guide/fabrication.md).
+
 ---
 
 ## Execution Tools
@@ -881,7 +884,7 @@ for consistent renders regardless of the FreeCAD theme.
 - The camera is restored after the capture so the user's view does not move.
 - For raw XML-RPC usage, the low-level `get_view` endpoint now uses the same
   pipeline and also frames geometry. See the
-  [User Guide](../USER_GUIDE.md#screenshot-details).
+  [User Guide](USER_GUIDE.md#screenshot-details).
 
 ### View Control
 

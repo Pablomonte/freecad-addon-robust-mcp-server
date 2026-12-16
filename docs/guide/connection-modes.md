@@ -192,7 +192,7 @@ SIGSEGV: Segmentation fault
 Error: Execution timed out after 30000ms
 ```
 
-**Solution:** Increase the timeout with `FREECAD_TIMEOUT_MS=60000` or optimize your operation.
+**Solution:** Run it as a background job (`background=true` or `start_python_job`). The code keeps running in FreeCAD after a timeout, so do not repeat the request.
 
 ---
 

@@ -54,6 +54,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
       - [View & Display (11 tools)](#view--display-11-tools)
       - [Undo/Redo (3 tools)](#undoredo-3-tools)
       - [Export/Import (7 tools)](#exportimport-7-tools)
+      - [Jobs, Assembly & Fabrication (16 tools)](#jobs-assembly--fabrication-16-tools)
       - [Macro Management (6 unsafe, opt-in tools)](#macro-management-6-unsafe-opt-in-tools)
       - [Parts Library (2 tools)](#parts-library-2-tools)
   - [For Developers](#for-developers)
@@ -83,7 +84,10 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 
 ## Features
 
-- **144 tools by default**: Comprehensive CAD operations including primitives, PartDesign, booleans, and export
+- **162 tools by default**: Comprehensive CAD operations including primitives, PartDesign, booleans, and export
+- **From model to workshop**: Interference and motion checks, verified STEP, cutting DXF, drilling templates and manual figures
+- **Background jobs**: Work that takes minutes does not time out
+- **`freecad-bridge` command**: Run scripts in a FreeCAD session from a terminal
 - **Multiple Connection Modes**: XML-RPC (recommended), JSON-RPC socket, or embedded
 - **GUI & Headless Support**: Full modeling in headless mode, plus screenshots/colors in GUI mode
 - **Opt-in unsafe tools**: Arbitrary Python execution and macro management are hidden unless explicitly enabled
@@ -181,7 +185,7 @@ They are not sandboxed. Enable them only in an isolated, trusted environment:
 FREECAD_ENABLE_UNSAFE_TOOLS=true freecad-mcp
 ```
 
-This expands the registry from 144 to 152 tools. Loopback binding reduces network
+This expands the registry from 162 to 171 tools. Loopback binding reduces network
 exposure, but it is not an authentication boundary against other local processes.
 Binding HTTP to a non-loopback address is an explicit deployment decision and
 requires an authentication/reverse-proxy boundary.
@@ -366,7 +370,7 @@ FREECAD_MODE=embedded freecad-mcp
 
 ### Available Tools
 
-The Robust MCP Server provides **144 tools by default**, or 152 when unsafe tools
+The Robust MCP Server provides **162 tools by default**, or 171 when unsafe tools
 are explicitly enabled. Tools marked with **GUI** require FreeCAD to be running
 in GUI mode; they will return an error in headless mode.
 
@@ -487,6 +491,29 @@ in GUI mode; they will return an error in headless mode.
 | `export_iges` | Export to IGES format (older CAD exchange) | All  |
 | `import_step` | Import a STEP file                         | All  |
 | `import_stl`  | Import an STL file as mesh                 | All  |
+
+#### Jobs, Assembly & Fabrication (16 tools)
+
+See the [fabrication guide](docs/guide/fabrication.md).
+
+| Tool                     | Description                                                        | Mode       |
+| ------------------------ | ------------------------------------------------------------------ | ---------- |
+| `start_python_job`       | Start Python code or a script without waiting (opt-in)             | All        |
+| `get_job_status`         | State of a background job, and its result once finished            | All        |
+| `wait_for_job`           | Wait for a background job                                          | All        |
+| `list_jobs`              | List the jobs known to FreeCAD                                     | All        |
+| `export_verified_step`   | STEP with names and colors, compared piece by piece with the model | All        |
+| `check_interferences`    | Pieces that occupy the same space                                  | All        |
+| `check_motion_clearance` | Collisions and smallest gap along a movement                       | All        |
+| `get_parts_list`         | Count pieces, joining the identical ones                           | All        |
+| `render_views`           | Framed and trimmed figures of chosen pieces                        | **GUI**    |
+| `export_html_viewer`     | One HTML file with a 3D view that can move                         | All        |
+| `create_cut_dxf`         | 1:1 cutting DXF with a layer per operation                         | No FreeCAD |
+| `export_face_dxf`        | Cutting DXF of a flat face, telling through holes from blind ones  | All        |
+| `inspect_dxf`            | What a DXF contains and what its readers will miss                 | No FreeCAD |
+| `preview_dxf`            | Draw a DXF as an image                                             | No FreeCAD |
+| `calculate_flat_pattern` | What to cut and where to fold a sheet metal profile                | No FreeCAD |
+| `create_drill_template`  | 1:1 paper template to mark holes, also on A4 pages                 | No FreeCAD |
 
 #### Macro Management (6 unsafe, opt-in tools)
 

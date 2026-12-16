@@ -1,5 +1,23 @@
 # Robust MCP Server Release Notes
 
+## Unreleased
+
+### Added
+
+- **Background jobs**: `get_job_status`, `wait_for_job`, `list_jobs` and, with unsafe tools enabled, `start_python_job`. They need the matching version of the Robust MCP Bridge
+- **Assembly tools**: `export_verified_step`, `check_interferences`, `check_motion_clearance`, `get_parts_list`, `render_views` and `export_html_viewer`
+- **Fabrication tools**: `create_cut_dxf`, `export_face_dxf`, `inspect_dxf`, `preview_dxf`, `calculate_flat_pattern` and `create_drill_template`
+- **`freecad_mcp.fabrication`**: Python library for drawing sheets, cutting DXF and templates. Drawings need the new `fabrication` extra
+- **`freecad-bridge` command**: open FreeCAD with the bridge and run scripts in it from a terminal
+- **Skills** for AI agents in `skills/`: `freecad-fabrication` and `qet` (electrical diagrams, in Spanish)
+
+### Fixed
+
+- **Exports displaced the pieces of assemblies**: `export_step`, `export_stl`, `export_3mf`, `export_obj` and `export_iges` ignored the placement of the groups that contain each object
+- **`timeout_ms` over 30 seconds had no effect** in XML-RPC and socket modes
+- **Timeouts reported no reason**: the message of the bridge was lost
+- **Late answers over the socket** were taken as the answer to the next request
+
 ## Version 0.6.2 (2026-01-18)
 
 No changes to the MCP server code itself. This release includes Docker image security improvements and repository restructuring.

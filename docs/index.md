@@ -8,7 +8,9 @@ This project provides an [MCP (Model Context Protocol)](https://modelcontextprot
 
 ## Features
 
-- **144 tools by default** - Comprehensive CAD operations including primitives, PartDesign, booleans, and export
+- **162 tools by default** - Comprehensive CAD operations including primitives, PartDesign, booleans, and export
+- **From model to workshop** - Interference and motion checks, verified STEP, cutting DXF, drilling templates and manual figures ([Fabrication](guide/fabrication.md))
+- **Background jobs** - Work that takes minutes does not time out
 - **Multiple Connection Modes** - XML-RPC (recommended), JSON-RPC socket, or embedded (Linux only)
 - **GUI & Headless Support** - Full modeling in headless mode, plus screenshots/colors in GUI mode
 - **Opt-in unsafe tools** - Arbitrary Python execution and macro management are hidden unless explicitly enabled

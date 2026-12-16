@@ -2059,6 +2059,29 @@ The MCP server provides a `freecad://capabilities` resource that returns a compl
 | `import_step` | Import STEP files.                                 |
 | `import_stl`  | Import STL files.                                  |
 
+### Job Tools
+
+| Tool               | Description                                                                   |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `start_python_job` | Start Python code or a script file without waiting. Unsafe, opt-in.           |
+| `get_job_status`   | State of a job; result, output and traceback once finished.                   |
+| `wait_for_job`     | Wait for a job, up to 300 seconds.                                            |
+| `list_jobs`        | Jobs known to FreeCAD.                                                        |
+
+Jobs live in the addon (`FreecadMCPPlugin.start_job`): they share the queue of `execute`, and their state is answered from the server threads because the main one is busy.
+
+### Assembly Tools
+
+Read-only, all with `background=True`: `export_verified_step`, `check_interferences`, `check_motion_clearance`, `get_parts_list`, `render_views` (GUI), `export_html_viewer`.
+
+Their code is in `src/freecad_mcp/payloads/`, files that run inside FreeCAD. `build_payload` joins `common.py`, the payload and its parameters in one script. Do not import the package from them, and do not write new long f-strings in the tools: add a payload.
+
+### Fabrication Tools
+
+`create_cut_dxf`, `export_face_dxf`, `inspect_dxf`, `preview_dxf`, `calculate_flat_pattern`, `create_drill_template`. They use `src/freecad_mcp/fabrication/`, plain Python without FreeCAD. matplotlib is optional (`fabrication` extra): import it inside functions.
+
+See `docs/guide/fabrication.md`, and `skills/freecad-fabrication/` for the working order and the pitfalls.
+
 ### Macro Tools
 
 | Tool                         | Description                     |

@@ -6,20 +6,22 @@ Configure the FreeCAD Robust MCP Server using environment variables and MCP clie
 
 ## Environment Variables
 
-| Variable              | Description                                          | Default     |
-| --------------------- | ---------------------------------------------------- | ----------- |
-| `FREECAD_MODE`        | Connection mode: `xmlrpc`, `socket`, or `embedded`   | `xmlrpc`    |
-| `FREECAD_PATH`        | Path to FreeCAD's lib directory (embedded mode only) | Auto-detect |
-| `FREECAD_SOCKET_HOST` | Socket/XML-RPC server hostname                       | `localhost` |
-| `FREECAD_SOCKET_PORT` | JSON-RPC socket server port                          | `9876`      |
-| `FREECAD_XMLRPC_PORT` | XML-RPC server port                                  | `9875`      |
-| `FREECAD_HTTP_HOST`   | HTTP transport bind address                          | `127.0.0.1` |
-| `FREECAD_HTTP_PORT`   | HTTP transport port                                  | `8000`      |
-| `FREECAD_TIMEOUT_MS`  | Execution timeout in ms                              | `30000`     |
-| `FREECAD_ENABLE_UNSAFE_TOOLS` | Expose arbitrary Python and macro tools    | `false`     |
-| `FREECAD_BRIDGE_TOKEN` | Shared secret token for the FreeCAD bridge session | Generated automatically |
-| `FREECAD_BRIDGE_TOKEN_FILE` | File path containing the bridge token         | `~/.config/freecad-mcp/bridge-token` |
-| `FREECAD_MCP_TESTING` | Print instance IDs to stderr for test automation   | `false`     |
+| Variable                      | Description                                                        | Default                              |
+| ----------------------------- | ------------------------------------------------------------------ | ------------------------------------ |
+| `FREECAD_MODE`                | Connection mode: `xmlrpc`, `socket`, or `embedded`                 | `xmlrpc`                             |
+| `FREECAD_PATH`                | Path to FreeCAD's lib directory (embedded mode only)               | Auto-detect                          |
+| `FREECAD_SOCKET_HOST`         | Socket/XML-RPC server hostname                                     | `localhost`                          |
+| `FREECAD_SOCKET_PORT`         | JSON-RPC socket server port                                        | `9876`                               |
+| `FREECAD_XMLRPC_PORT`         | XML-RPC server port                                                | `9875`                               |
+| `FREECAD_HTTP_HOST`           | HTTP transport bind address                                        | `127.0.0.1`                          |
+| `FREECAD_HTTP_PORT`           | HTTP transport port                                                | `8000`                               |
+| `FREECAD_TIMEOUT_MS`          | Execution timeout in ms                                            | `30000`                              |
+| `FREECAD_BINARY`              | FreeCAD executable for `freecad-bridge launch` (an AppImage works) | `freecad` in the PATH                |
+| `FREECAD_BRIDGE_STARTUP`      | Path of `startup_bridge.py` for `freecad-bridge launch`            | found automatically                  |
+| `FREECAD_ENABLE_UNSAFE_TOOLS` | Expose arbitrary Python and macro tools                            | `false`                              |
+| `FREECAD_BRIDGE_TOKEN`        | Shared secret token for the FreeCAD bridge session                 | Generated automatically              |
+| `FREECAD_BRIDGE_TOKEN_FILE`   | File path containing the bridge token                              | `~/.config/freecad-mcp/bridge-token` |
+| `FREECAD_MCP_TESTING`         | Print instance IDs to stderr for test automation                   | `false`                              |
 
 !!! warning "Unsafe tools are disabled by default"
     `execute_python`, `safe_execute`, and the six macro tools can execute or
@@ -167,11 +169,11 @@ load this guidance when connecting.
 
 ### Available Guidance
 
-| Name | Type | Description |
-| ---- | ---- | ----------- |
-| `freecad-startup` | Prompt | Essential startup checklist and quick reference (recommended for auto-load) |
-| `freecad://best-practices` | Resource | Comprehensive guidance on patterns, pitfalls, and workflows |
-| `freecad-guidance` | Prompt | Task-specific guidance (partdesign, sketching, boolean, etc.) |
+| Name                       | Type     | Description                                                                 |
+| -------------------------- | -------- | --------------------------------------------------------------------------- |
+| `freecad-startup`          | Prompt   | Essential startup checklist and quick reference (recommended for auto-load) |
+| `freecad://best-practices` | Resource | Comprehensive guidance on patterns, pitfalls, and workflows                 |
+| `freecad-guidance`         | Prompt   | Task-specific guidance (partdesign, sketching, boolean, etc.)               |
 
 ### Claude Desktop / Claude Code Configuration
 
