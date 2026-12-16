@@ -138,8 +138,9 @@ target-version = "py311"
 line-length = 88
 src = ["src", "tests", "macros"]
 extend-include = ["*.FCMacro"]
-# Exclude auto-generated files (hatch-vcs version file)
-exclude = ["src/freecad_mcp/_version.py"]
+# Exclude auto-generated files (hatch-vcs version file) and the qet skill, a
+# stdlib-only library written in Spanish that is meant to be copied as it is
+exclude = ["src/freecad_mcp/_version.py", "skills/qet"]
 
 [tool.ruff.lint]
 select = [
