@@ -32,7 +32,8 @@ def _build_object_selection_code(object_names: list[str] | None) -> str:
 
     This helper eliminates code duplication across export functions by
     generating the common object selection logic that handles both GUI
-    and headless modes appropriately.
+    and headless modes appropriately, and the ``_world_shape`` function they
+    use to export in global coordinates.
 
     Args:
         object_names: Optional list of specific object names to select.
@@ -57,6 +58,14 @@ objects = [obj for obj in objects if obj is not None and hasattr(obj, 'Shape')]
 
 if not objects:
     raise ValueError("No exportable objects found")
+
+def _world_shape(obj):
+    # obj.Shape has only the object's own Placement: without its parents'
+    # (App::Part, Body) the pieces of an assembly come out displaced.
+    shape = obj.Shape.copy()
+    parents = obj.getGlobalPlacement().multiply(obj.Placement.inverse())
+    shape.Placement = parents.multiply(shape.Placement)
+    return shape
 """
 
 
@@ -102,9 +111,9 @@ if doc is None:
 {_build_object_selection_code(object_names)}
 # Combine shapes
 if len(objects) == 1:
-    shape = objects[0].Shape
+    shape = _world_shape(objects[0])
 else:
-    shape = Part.makeCompound([obj.Shape for obj in objects])
+    shape = Part.makeCompound([_world_shape(obj) for obj in objects])
 
 shape.exportStep({file_path!r})
 
@@ -158,7 +167,7 @@ if doc is None:
 # Create mesh from shapes using MeshPart (more reliable than manual tessellation)
 meshes = []
 for obj in objects:
-    mesh = MeshPart.meshFromShape(obj.Shape, LinearDeflection={mesh_tolerance})
+    mesh = MeshPart.meshFromShape(_world_shape(obj), LinearDeflection={mesh_tolerance})
     meshes.append(mesh)
 
 # Combine meshes
@@ -222,7 +231,7 @@ if doc is None:
 # Create mesh from shapes using MeshPart (more reliable than manual tessellation)
 meshes = []
 for obj in objects:
-    mesh = MeshPart.meshFromShape(obj.Shape, LinearDeflection={mesh_tolerance})
+    mesh = MeshPart.meshFromShape(_world_shape(obj), LinearDeflection={mesh_tolerance})
     meshes.append(mesh)
 
 # Combine meshes
@@ -285,7 +294,7 @@ if doc is None:
 # Create mesh from shapes using MeshPart (more reliable than manual tessellation)
 meshes = []
 for obj in objects:
-    mesh = MeshPart.meshFromShape(obj.Shape, LinearDeflection={mesh_tolerance})
+    mesh = MeshPart.meshFromShape(_world_shape(obj), LinearDeflection={mesh_tolerance})
     meshes.append(mesh)
 
 # Combine meshes
@@ -343,9 +352,9 @@ if doc is None:
 {_build_object_selection_code(object_names)}
 # Combine shapes
 if len(objects) == 1:
-    shape = objects[0].Shape
+    shape = _world_shape(objects[0])
 else:
-    shape = Part.makeCompound([obj.Shape for obj in objects])
+    shape = Part.makeCompound([_world_shape(obj) for obj in objects])
 
 shape.exportIges({file_path!r})
 
