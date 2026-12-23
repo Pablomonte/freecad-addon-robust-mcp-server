@@ -30,6 +30,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
       - [Using Docker](#using-docker)
     - [Configuration](#configuration)
       - [Environment Variables](#environment-variables)
+      - [Security boundary](#security-boundary)
       - [Connection Modes](#connection-modes)
       - [MCP Client Configuration](#mcp-client-configuration)
     - [Usage](#usage)
