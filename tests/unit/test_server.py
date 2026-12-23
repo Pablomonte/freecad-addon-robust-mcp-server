@@ -68,7 +68,7 @@ class TestGetBridge:
 
     @pytest.mark.asyncio
     async def test_returns_bridge_when_initialized(self):
-        """Should return bridge when it's initialized."""
+        """Should return bridge when it's initialized and connected."""
         import freecad_mcp.server as server_module
 
         # Save original bridge
@@ -76,13 +76,51 @@ class TestGetBridge:
 
         try:
             # Set up mock bridge
-            mock_bridge = MagicMock()
+            mock_bridge = AsyncMock()
+            mock_bridge.is_connected = AsyncMock(return_value=True)
             server_module._bridge = mock_bridge
 
             bridge = await server_module.get_bridge()
             assert bridge is mock_bridge
+            mock_bridge.connect.assert_not_called()
         finally:
             # Restore original bridge
+            server_module._bridge = original_bridge
+
+    @pytest.mark.asyncio
+    async def test_connects_bridge_on_demand(self):
+        """Should connect a disconnected bridge when a tool asks for it."""
+        import freecad_mcp.server as server_module
+
+        original_bridge = server_module._bridge
+
+        try:
+            mock_bridge = AsyncMock()
+            mock_bridge.is_connected = AsyncMock(return_value=False)
+            server_module._bridge = mock_bridge
+
+            bridge = await server_module.get_bridge()
+            assert bridge is mock_bridge
+            mock_bridge.connect.assert_awaited_once()
+        finally:
+            server_module._bridge = original_bridge
+
+    @pytest.mark.asyncio
+    async def test_raises_helpful_error_when_connect_fails(self):
+        """Should explain how to start FreeCAD when lazy connection fails."""
+        import freecad_mcp.server as server_module
+
+        original_bridge = server_module._bridge
+
+        try:
+            mock_bridge = AsyncMock()
+            mock_bridge.is_connected = AsyncMock(return_value=False)
+            mock_bridge.connect = AsyncMock(side_effect=ConnectionError("refused"))
+            server_module._bridge = mock_bridge
+
+            with pytest.raises(RuntimeError, match="freecad-bridge launch"):
+                await server_module.get_bridge()
+        finally:
             server_module._bridge = original_bridge
 
 
@@ -208,6 +246,33 @@ class TestLifespan:
                 # Warning should be logged
                 mock_warning.assert_called_once()
                 assert "Could not get FreeCAD version" in str(mock_warning.call_args)
+
+    @pytest.mark.asyncio
+    async def test_connect_failure_does_not_abort_lifespan(self):
+        """Server should start even when FreeCAD is not running yet."""
+        import freecad_mcp.server as server_module
+
+        mock_config = MagicMock()
+        mock_config.mode = FreecadMode.EMBEDDED
+        mock_config.freecad_path = None
+
+        mock_bridge = AsyncMock()
+        mock_bridge.connect = AsyncMock(side_effect=ConnectionError("refused"))
+
+        with (
+            patch.object(server_module, "get_config", return_value=mock_config),
+            patch(
+                "freecad_mcp.bridge.embedded.EmbeddedBridge",
+                return_value=mock_bridge,
+            ),
+            patch.object(server_module.logger, "warning") as mock_warning,
+        ):
+            mock_server = MagicMock()
+
+            async with server_module.lifespan(mock_server):
+                assert "not available yet" in str(mock_warning.call_args)
+
+            mock_bridge.disconnect.assert_awaited_once()
 
 
 class TestRegisterAllComponents:

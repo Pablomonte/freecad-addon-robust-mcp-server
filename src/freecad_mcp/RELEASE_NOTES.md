@@ -13,6 +13,7 @@
 
 ### Fixed
 
+- **The server ended if FreeCAD was not open**: it now starts anyway, and connects when a tool is called
 - **Exports displaced the pieces of assemblies**: `export_step`, `export_stl`, `export_3mf`, `export_obj` and `export_iges` ignored the placement of the groups that contain each object
 - **`timeout_ms` over 30 seconds had no effect** in XML-RPC and socket modes
 - **Timeouts reported no reason**: the message of the bridge was lost
