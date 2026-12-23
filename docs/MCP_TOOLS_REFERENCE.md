@@ -568,6 +568,10 @@ add_sketch_point(
 ) -> dict
 ```
 
+### Results and Errors
+
+The tools of the following sections that create a solid, and `boolean_operation`, return its `volume`, its number of `solids` and its `bounding_box`. If FreeCAD cannot compute the result, the tool fails with the reason, and nothing is left in the document. A cut that removes no material is also an error.
+
 ### Additive Features
 
 #### pad_sketch
@@ -640,10 +644,13 @@ pocket_sketch(
     sketch_name: str,
     length: float,
     type: str = "Length",  # "Length", "ThroughAll", "UpToFirst", "UpToFace"
+    reversed: bool = False,
     name: str | None = None,
     doc_name: str | None = None
 ) -> dict
 ```
+
+The pocket goes against the normal of the sketch. Use `reversed=True` when the sketch is on the same base plane as the sketch of the pad; leave it as it is when the sketch is on a face of the solid.
 
 #### groove_sketch
 
@@ -759,6 +766,8 @@ mirrored_feature(
 ## Export Tools
 
 Tools for importing and exporting CAD files.
+
+Without `object_names`, the tools export the visible objects; a Body counts once, not once for each feature. They fail, instead of writing an empty file, if an object does not exist or has no valid shape.
 
 ### export_step
 

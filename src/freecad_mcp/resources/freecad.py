@@ -969,8 +969,11 @@ Check with: sketch.solve() returns DoF count (0 = fully constrained)""",
                         },
                         {
                             "name": "pocket_sketch",
-                            "description": "Cut using sketch (subtractive)",
-                            "key_params": ["sketch_name", "length"],
+                            "description": (
+                                "Cut using sketch (subtractive). From the plane of "
+                                "the pad it needs reversed=True"
+                            ),
+                            "key_params": ["sketch_name", "length", "reversed"],
                         },
                         {
                             "name": "revolution_sketch",

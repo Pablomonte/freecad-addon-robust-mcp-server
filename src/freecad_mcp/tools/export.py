@@ -27,7 +27,9 @@ def _validate_export_path(
     )
 
 
-def _build_object_selection_code(object_names: list[str] | None) -> str:
+def _build_object_selection_code(
+    object_names: list[str] | None, *, needs_faces: bool = False
+) -> str:
     """Generate Python code for GUI-aware object selection.
 
     This helper eliminates code duplication across export functions by
@@ -35,8 +37,13 @@ def _build_object_selection_code(object_names: list[str] | None) -> str:
     and headless modes appropriately, and the ``_world_shape`` function they
     use to export in global coordinates.
 
+    The generated code raises an error if an object does not exist or has no
+    shape, because FreeCAD would write an empty file without complaining.
+
     Args:
         object_names: Optional list of specific object names to select.
+        needs_faces: Whether the format only stores surfaces, as meshes do. Then
+            sketches and other shapes without faces are left out.
 
     Returns:
         Python code string for object selection logic.
@@ -44,18 +51,40 @@ def _build_object_selection_code(object_names: list[str] | None) -> str:
     return f"""
 # Get objects to export
 if {object_names!r} is not None:
+    _missing = [n for n in {object_names!r} if doc.getObject(n) is None]
+    if _missing:
+        _available = [obj.Name for obj in doc.Objects if hasattr(obj, 'Shape')]
+        raise ValueError(f"Objects not found: {{_missing}}. Available: {{_available}}")
     objects = [doc.getObject(n) for n in {object_names!r}]
-elif FreeCAD.GuiUp:
-    # GUI mode: export visible objects with shapes
+else:
+    # The Body stands for its features: exporting both repeats the same solid
+    _inside_bodies = {{
+        obj.Name
+        for body in doc.Objects if body.TypeId == "PartDesign::Body"
+        for obj in body.Group
+    }}
+    _datums = ("App::Origin", "App::Line", "App::Plane", "App::Point")
     objects = [
         obj for obj in doc.Objects
-        if hasattr(obj, 'Shape') and obj.ViewObject and obj.ViewObject.Visibility
+        if hasattr(obj, 'Shape')
+        and obj.Name not in _inside_bodies
+        and obj.TypeId not in _datums
+        # Headless mode has no visibility: export all objects with shapes
+        and (not FreeCAD.GuiUp or (obj.ViewObject and obj.ViewObject.Visibility))
     ]
-else:
-    # Headless mode: export all objects with shapes
-    objects = [obj for obj in doc.Objects if hasattr(obj, 'Shape')]
-objects = [obj for obj in objects if obj is not None and hasattr(obj, 'Shape')]
+objects = [obj for obj in objects if hasattr(obj, 'Shape')]
 
+_broken = [
+    f"{{obj.Name}} ({{obj.getStatusString()}})"
+    for obj in objects if obj.Shape.isNull() or not obj.isValid()
+]
+if _broken:
+    raise ValueError(
+        f"Nothing was exported, these objects have no valid shape: {{_broken}}. "
+        "Find the feature that failed with validate_document and fix it."
+    )
+if {needs_faces!r}:
+    objects = [obj for obj in objects if obj.Shape.Faces]
 if not objects:
     raise ValueError("No exportable objects found")
 
@@ -66,6 +95,44 @@ def _world_shape(obj):
     parents = obj.getGlobalPlacement().multiply(obj.Placement.inverse())
     shape.Placement = parents.multiply(shape.Placement)
     return shape
+"""
+
+
+def _build_mesh_code(
+    object_names: list[str] | None, mesh_tolerance: float, file_path: str
+) -> str:
+    """Generate Python code that writes the selected objects to a mesh file.
+
+    Args:
+        object_names: Optional list of specific object names to export.
+        mesh_tolerance: Mesh approximation tolerance.
+        file_path: Output path; its extension decides the format.
+
+    Returns:
+        Python code string that expects ``doc`` and sets ``_result_``.
+    """
+    return f"""
+import Mesh
+import MeshPart
+{_build_object_selection_code(object_names, needs_faces=True)}
+# Create mesh from shapes using MeshPart (more reliable than manual tessellation)
+final_mesh = Mesh.Mesh()
+for obj in objects:
+    final_mesh.addMesh(
+        MeshPart.meshFromShape(_world_shape(obj), LinearDeflection={mesh_tolerance})
+    )
+if final_mesh.CountFacets == 0:
+    raise ValueError("Nothing was exported: the mesh of these objects is empty")
+
+final_mesh.write({file_path!r})
+
+_result_ = {{
+    "success": True,
+    "path": {file_path!r},
+    "object_count": len(objects),
+    "objects": [obj.Name for obj in objects],
+    "facet_count": final_mesh.CountFacets,
+}}
 """
 
 
@@ -98,6 +165,7 @@ def register_export_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) ->
                 - success: Whether export was successful
                 - path: Path to exported file
                 - object_count: Number of objects exported
+                - objects: Names of the objects exported
         """
         _validate_export_path(file_path, {".step", ".stp"})
         bridge = await get_bridge()
@@ -121,6 +189,7 @@ _result_ = {{
     "success": True,
     "path": {file_path!r},
     "object_count": len(objects),
+    "objects": [obj.Name for obj in objects],
 }}
 """
         result = await bridge.execute_python(code)
@@ -151,40 +220,17 @@ _result_ = {{
                 - success: Whether export was successful
                 - path: Path to exported file
                 - object_count: Number of objects exported
+                - objects: Names of the objects exported
+                - facet_count: Number of triangles written
         """
         _validate_export_path(file_path, {".stl"})
         bridge = await get_bridge()
 
         code = f"""
-import Mesh
-import MeshPart
-import Part
-
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
-{_build_object_selection_code(object_names)}
-# Create mesh from shapes using MeshPart (more reliable than manual tessellation)
-meshes = []
-for obj in objects:
-    mesh = MeshPart.meshFromShape(_world_shape(obj), LinearDeflection={mesh_tolerance})
-    meshes.append(mesh)
-
-# Combine meshes
-if len(meshes) == 1:
-    final_mesh = meshes[0]
-else:
-    final_mesh = Mesh.Mesh()
-    for m in meshes:
-        final_mesh.addMesh(m)
-
-final_mesh.write({file_path!r})
-
-_result_ = {{
-    "success": True,
-    "path": {file_path!r},
-    "object_count": len(objects),
-}}
+{_build_mesh_code(object_names, mesh_tolerance, file_path)}
 """
         result = await bridge.execute_python(code)
         if result.success:
@@ -215,41 +261,17 @@ _result_ = {{
                 - success: Whether export was successful
                 - path: Path to exported file
                 - object_count: Number of objects exported
+                - objects: Names of the objects exported
+                - facet_count: Number of triangles written
         """
         _validate_export_path(file_path, {".3mf"})
         bridge = await get_bridge()
 
         code = f"""
-import Mesh
-import MeshPart
-import Part
-
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
-{_build_object_selection_code(object_names)}
-# Create mesh from shapes using MeshPart (more reliable than manual tessellation)
-meshes = []
-for obj in objects:
-    mesh = MeshPart.meshFromShape(_world_shape(obj), LinearDeflection={mesh_tolerance})
-    meshes.append(mesh)
-
-# Combine meshes
-if len(meshes) == 1:
-    final_mesh = meshes[0]
-else:
-    final_mesh = Mesh.Mesh()
-    for m in meshes:
-        final_mesh.addMesh(m)
-
-# Export to 3MF format
-final_mesh.write({file_path!r})
-
-_result_ = {{
-    "success": True,
-    "path": {file_path!r},
-    "object_count": len(objects),
-}}
+{_build_mesh_code(object_names, mesh_tolerance, file_path)}
 """
         result = await bridge.execute_python(code)
         if result.success:
@@ -279,39 +301,17 @@ _result_ = {{
                 - success: Whether export was successful
                 - path: Path to exported file
                 - object_count: Number of objects exported
+                - objects: Names of the objects exported
+                - facet_count: Number of triangles written
         """
         _validate_export_path(file_path, {".obj"})
         bridge = await get_bridge()
 
         code = f"""
-import Mesh
-import MeshPart
-
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
-{_build_object_selection_code(object_names)}
-# Create mesh from shapes using MeshPart (more reliable than manual tessellation)
-meshes = []
-for obj in objects:
-    mesh = MeshPart.meshFromShape(_world_shape(obj), LinearDeflection={mesh_tolerance})
-    meshes.append(mesh)
-
-# Combine meshes
-if len(meshes) == 1:
-    final_mesh = meshes[0]
-else:
-    final_mesh = Mesh.Mesh()
-    for m in meshes:
-        final_mesh.addMesh(m)
-
-final_mesh.write({file_path!r})
-
-_result_ = {{
-    "success": True,
-    "path": {file_path!r},
-    "object_count": len(objects),
-}}
+{_build_mesh_code(object_names, mesh_tolerance, file_path)}
 """
         result = await bridge.execute_python(code)
         if result.success:
@@ -339,6 +339,7 @@ _result_ = {{
                 - success: Whether export was successful
                 - path: Path to exported file
                 - object_count: Number of objects exported
+                - objects: Names of the objects exported
         """
         _validate_export_path(file_path, {".iges", ".igs"})
         bridge = await get_bridge()
@@ -362,6 +363,7 @@ _result_ = {{
     "success": True,
     "path": {file_path!r},
     "object_count": len(objects),
+    "objects": [obj.Name for obj in objects],
 }}
 """
         result = await bridge.execute_python(code)

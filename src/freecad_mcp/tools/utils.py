@@ -53,3 +53,65 @@ except Exception:
         _txn_doc.abortTransaction()
     raise
 """
+
+
+# FreeCAD does not raise when a feature cannot be computed: `recompute` marks it as
+# invalid and goes on. Goes before the code of a tool, which calls `_check_feature`
+# after `recompute` and before `commitTransaction`, so the failure is rolled back.
+FEATURE_CHECK_CODE = '''
+def _reject_feature(feature, message):
+    """Raise, after removing the feature if there is no transaction to roll back."""
+    doc = feature.Document
+    if not doc.UndoMode:  # Undo is off in headless mode: aborting does nothing
+        body = feature.getParentGeoFeatureGroup()
+        if body is not None and body.TypeId == "PartDesign::Body":
+            body.removeObject(feature)  # Also moves the tip of the Body back
+        doc.removeObject(feature.Name)
+        doc.recompute()
+    raise ValueError(message)
+
+def _check_feature(feature, cuts=False):
+    """Raise if the feature has no usable shape; otherwise return its measures."""
+    shape = getattr(feature, "Shape", None)
+    if not feature.isValid() or shape is None or shape.isNull() or not shape.Faces:
+        status = feature.getStatusString().rstrip(".")
+        if feature.isValid():
+            status = "the result is empty"
+        base = getattr(feature, "BaseFeature", None)
+        if base is not None and (not base.isValid() or base.Shape.isNull()):
+            hint = (
+                f"The previous feature {base.Name!r} is broken "
+                f"({base.getStatusString()}): delete it and create it again first."
+            )
+        elif "ire is not closed" in status or "face" in status.lower():
+            hint = (
+                "Every outline of the sketch must be closed, without loose lines and "
+                "without outlines that cross, touch or repeat each other. Delete the "
+                "sketch and draw it again, with one sketch for each pad or pocket."
+            )
+        else:
+            hint = "Check its dimensions, and the sketch or edges it uses."
+        _reject_feature(
+            feature,
+            f"{feature.Name} could not be computed, so it was not created. "
+            f"FreeCAD says: {status}. {hint}",
+        )
+    if cuts:
+        base = getattr(feature, "BaseFeature", None)
+        if base is not None and abs(base.Shape.Volume - shape.Volume) < 1e-6:
+            _reject_feature(
+                feature,
+                f"{feature.Name} removed no material, so it was not created. The cut "
+                "goes away from the solid or the sketch is outside it: change "
+                "`reversed`, or the position of the sketch.",
+            )
+    box = shape.BoundBox
+    return {
+        "volume": round(shape.Volume, 3),
+        "solids": len(shape.Solids),
+        "bounding_box": {
+            "min": [round(v, 3) for v in (box.XMin, box.YMin, box.ZMin)],
+            "max": [round(v, 3) for v in (box.XMax, box.YMax, box.ZMax)],
+        },
+    }
+'''

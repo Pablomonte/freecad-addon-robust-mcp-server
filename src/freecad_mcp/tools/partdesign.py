@@ -10,6 +10,8 @@ comprehensive PartDesign coverage.
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freecad_mcp.tools.utils import FEATURE_CHECK_CODE
+
 
 def register_partdesign_tools(
     mcp: Any, get_bridge: Callable[[], Awaitable[Any]]
@@ -288,10 +290,11 @@ _result_ = {{
                 - name: Pad name
                 - label: Pad label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 sketch = doc.getObject({sketch_name!r})
 if sketch is None:
@@ -325,6 +328,7 @@ try:
     pad.Reversed = {reversed}
 
     doc.recompute()
+    _measures = _check_feature(pad)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -334,6 +338,7 @@ _result_ = {{
     "name": pad.Name,
     "label": pad.Label,
     "type_id": pad.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -346,6 +351,7 @@ _result_ = {{
         sketch_name: str,
         length: float,
         type: str = "Length",
+        reversed: bool = False,
         name: str | None = None,
         doc_name: str | None = None,
     ) -> dict[str, Any]:
@@ -355,6 +361,9 @@ _result_ = {{
             sketch_name: Name of the sketch to pocket.
             length: Pocket depth.
             type: Pocket type: "Length", "ThroughAll", "UpToFirst", "UpToFace".
+            reversed: Cut towards the normal of the sketch instead of against it.
+                  A sketch on a base plane needs True to cut a pad made from the
+                  same plane; a sketch on a face of the solid needs False.
             name: Pocket feature name. Auto-generated if None.
             doc_name: Document containing the sketch. Uses active document if None.
 
@@ -363,10 +372,11 @@ _result_ = {{
                 - name: Pocket name
                 - label: Pocket label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 sketch = doc.getObject({sketch_name!r})
 if sketch is None:
@@ -391,8 +401,10 @@ try:
     pocket.Profile = sketch
     pocket.Length = {length}
     pocket.Type = {type!r}
+    pocket.Reversed = {reversed}
 
     doc.recompute()
+    _measures = _check_feature(pocket, cuts=True)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -402,6 +414,7 @@ _result_ = {{
     "name": pocket.Name,
     "label": pocket.Label,
     "type_id": pocket.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -432,13 +445,14 @@ _result_ = {{
                 - name: Fillet name
                 - label: Fillet label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
         # Use actual None or list, not string "None"
         edges_param = edges if edges else None
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 obj = doc.getObject({object_name!r})
 if obj is None:
@@ -463,7 +477,8 @@ try:
     if body:
         # PartDesign Fillet
         fillet = body.newObject("PartDesign::Fillet", fillet_name)
-        fillet.Base = (obj, selected_edges if selected_edges else obj.Shape.Edges)
+        all_edges = [f"Edge{{i+1}}" for i in range(len(obj.Shape.Edges))]
+        fillet.Base = (obj, selected_edges or all_edges)
         fillet.Radius = {radius}
     else:
         # Part Fillet
@@ -478,6 +493,7 @@ try:
         fillet.Edges = edge_list
 
     doc.recompute()
+    _measures = _check_feature(fillet)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -487,6 +503,7 @@ _result_ = {{
     "name": fillet.Name,
     "label": fillet.Label,
     "type_id": fillet.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -517,13 +534,14 @@ _result_ = {{
                 - name: Chamfer name
                 - label: Chamfer label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
         # Use actual None or list, not string "None"
         edges_param = edges if edges else None
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 obj = doc.getObject({object_name!r})
 if obj is None:
@@ -548,7 +566,8 @@ try:
     if body:
         # PartDesign Chamfer
         chamfer = body.newObject("PartDesign::Chamfer", chamfer_name)
-        chamfer.Base = (obj, selected_edges if selected_edges else obj.Shape.Edges)
+        all_edges = [f"Edge{{i+1}}" for i in range(len(obj.Shape.Edges))]
+        chamfer.Base = (obj, selected_edges or all_edges)
         chamfer.Size = {size}
     else:
         # Part Chamfer
@@ -563,6 +582,7 @@ try:
         chamfer.Edges = edge_list
 
     doc.recompute()
+    _measures = _check_feature(chamfer)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -572,6 +592,7 @@ _result_ = {{
     "name": chamfer.Name,
     "label": chamfer.Label,
     "type_id": chamfer.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -612,10 +633,11 @@ _result_ = {{
                 - name: Revolution name
                 - label: Revolution label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 sketch = doc.getObject({sketch_name!r})
 if sketch is None:
@@ -658,6 +680,7 @@ try:
             rev.ReferenceAxis = (sketch, ["H_Axis"])
 
     doc.recompute()
+    _measures = _check_feature(rev)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -667,6 +690,7 @@ _result_ = {{
     "name": rev.Name,
     "label": rev.Label,
     "type_id": rev.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -707,10 +731,11 @@ _result_ = {{
                 - name: Groove name
                 - label: Groove label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 sketch = doc.getObject({sketch_name!r})
 if sketch is None:
@@ -753,6 +778,7 @@ try:
             groove.ReferenceAxis = (sketch, ["H_Axis"])
 
     doc.recompute()
+    _measures = _check_feature(groove, cuts=True)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -762,6 +788,7 @@ _result_ = {{
     "name": groove.Name,
     "label": groove.Label,
     "type_id": groove.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -805,10 +832,11 @@ _result_ = {{
                 - name: Hole name
                 - label: Hole label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 sketch = doc.getObject({sketch_name!r})
 if sketch is None:
@@ -852,6 +880,7 @@ try:
         hole.Diameter = {diameter}
 
     doc.recompute()
+    _measures = _check_feature(hole, cuts=True)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -861,6 +890,7 @@ _result_ = {{
     "name": hole.Name,
     "label": hole.Label,
     "type_id": hole.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -894,10 +924,11 @@ _result_ = {{
                 - name: Pattern name
                 - label: Pattern label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 feature = doc.getObject({feature_name!r})
 if feature is None:
@@ -928,6 +959,7 @@ try:
     pattern.Direction = (body.Origin.getObject(f"{{dir_name}}_Axis"), [""])
 
     doc.recompute()
+    _measures = _check_feature(pattern)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -937,6 +969,7 @@ _result_ = {{
     "name": pattern.Name,
     "label": pattern.Label,
     "type_id": pattern.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -970,10 +1003,11 @@ _result_ = {{
                 - name: Pattern name
                 - label: Pattern label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 feature = doc.getObject({feature_name!r})
 if feature is None:
@@ -1004,6 +1038,7 @@ try:
     pattern.Axis = (body.Origin.getObject(f"{{axis_name}}_Axis"), [""])
 
     doc.recompute()
+    _measures = _check_feature(pattern)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -1013,6 +1048,7 @@ _result_ = {{
     "name": pattern.Name,
     "label": pattern.Label,
     "type_id": pattern.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -1042,6 +1078,7 @@ _result_ = {{
                 - name: Mirror name
                 - label: Mirror label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
@@ -1056,7 +1093,7 @@ _result_ = {{
 
         plane_ref = plane_map[plane]
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 feature = doc.getObject({feature_name!r})
 if feature is None:
@@ -1082,6 +1119,7 @@ try:
     mirror.MirrorPlane = (body.Origin.getObject({plane_ref!r}), [""])
 
     doc.recompute()
+    _measures = _check_feature(mirror)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -1091,6 +1129,7 @@ _result_ = {{
     "name": mirror.Name,
     "label": mirror.Label,
     "type_id": mirror.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -1302,10 +1341,11 @@ _result_ = {{
                 - name: Loft name
                 - label: Loft label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 
 sketches = []
@@ -1340,6 +1380,7 @@ try:
     loft.Closed = {closed}
 
     doc.recompute()
+    _measures = _check_feature(loft)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -1349,6 +1390,7 @@ _result_ = {{
     "name": loft.Name,
     "label": loft.Label,
     "type_id": loft.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -1383,6 +1425,7 @@ _result_ = {{
                 - name: Sweep name
                 - label: Sweep label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
@@ -1397,7 +1440,7 @@ _result_ = {{
                 f"Invalid transition: {transition}. Use: Transformed, Right, Round"
             )
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 
 profile = doc.getObject({profile_sketch!r})
@@ -1429,6 +1472,7 @@ try:
     sweep.Transition = {transition_map[transition]}
 
     doc.recompute()
+    _measures = _check_feature(sweep)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -1438,6 +1482,7 @@ _result_ = {{
     "name": sweep.Name,
     "label": sweep.Label,
     "type_id": sweep.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
@@ -1686,13 +1731,14 @@ except Exception:
                 - name: Draft name
                 - label: Draft label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
         # Use actual None or list, not string "None"
         faces_param = faces if faces else None
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1732,12 +1778,14 @@ try:
         draft.NeutralPlane = (plane_obj, "")
 
     doc.recompute()
+    _measures = _check_feature(draft)
     doc.commitTransaction()
 
     _result_ = {{
         "name": draft.Name,
         "label": draft.Label,
         "type_id": draft.TypeId,
+        **_measures,
     }}
 except Exception:
     doc.abortTransaction()
@@ -1773,10 +1821,11 @@ except Exception:
                 - name: Thickness name
                 - label: Thickness label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1808,12 +1857,14 @@ try:
     thick.Join = 0  # Arc join
 
     doc.recompute()
+    _measures = _check_feature(thick)
     doc.commitTransaction()
 
     _result_ = {{
         "name": thick.Name,
         "label": thick.Label,
         "type_id": thick.TypeId,
+        **_measures,
     }}
 except Exception:
     doc.abortTransaction()
@@ -1850,10 +1901,11 @@ except Exception:
                 - name: Loft name
                 - label: Loft label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1890,12 +1942,14 @@ try:
     loft.Closed = {closed}
 
     doc.recompute()
+    _measures = _check_feature(loft, cuts=True)
     doc.commitTransaction()
 
     _result_ = {{
         "name": loft.Name,
         "label": loft.Label,
         "type_id": loft.TypeId,
+        **_measures,
     }}
 except Exception:
     doc.abortTransaction()
@@ -1931,6 +1985,7 @@ except Exception:
                 - name: Pipe name
                 - label: Pipe label
                 - type_id: Object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
@@ -1943,7 +1998,7 @@ except Exception:
         if transition not in transition_map:
             raise ValueError(f"Invalid transition: {transition}")
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1977,12 +2032,14 @@ try:
     pipe.Transition = {transition_map[transition]}
 
     doc.recompute()
+    _measures = _check_feature(pipe, cuts=True)
     doc.commitTransaction()
 
     _result_ = {{
         "name": pipe.Name,
         "label": pipe.Label,
         "type_id": pipe.TypeId,
+        **_measures,
     }}
 except Exception:
     doc.abortTransaction()

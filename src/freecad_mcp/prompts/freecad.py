@@ -277,7 +277,9 @@ Use constraints to fully define sketches:
 ## Common Mistakes
 - Creating sketch without a body (will fail on pad)
 - Using wrong plane name (must be exact: "XY_Plane" not "XY")
-- Not closing sketch contour (pad requires closed profile)
+- Not closing sketch contour (pad requires closed profile, without loose or crossing lines)
+- Pocketing from the same plane as the pad without `reversed=True` (it cuts away from the solid)
+- Not comparing the `volume` and `bounding_box` that the tools return with the expected part
 - Not constraining sketches (use get_sketch_info to check degrees of freedom)""",
             "sketching": """# Sketch Creation Guidance
 

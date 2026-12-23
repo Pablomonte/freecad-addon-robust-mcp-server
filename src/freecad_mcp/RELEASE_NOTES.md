@@ -10,9 +10,15 @@
 - **`freecad_mcp.fabrication`**: Python library for drawing sheets, cutting DXF and templates. Drawings need the new `fabrication` extra
 - **`freecad-bridge` command**: open FreeCAD with the bridge and run scripts in it from a terminal
 - **Skills** for AI agents in `skills/`: `freecad-fabrication` and `qet` (electrical diagrams, in Spanish)
+- **Measures in the results**: PartDesign features and `boolean_operation` return `volume`, `solids` and `bounding_box`, so that a model without vision can check the part
+- **`reversed` in `pocket_sketch`**: without it, a sketch on the plane of the pad could not cut the pad
 
 ### Fixed
 
+- **Failed features were reported as created**: PartDesign features and `boolean_operation` now fail with the reason given by FreeCAD and leave nothing in the document. A cut that removes no material is also an error
+- **Empty files were reported as exported**: the export tools now fail if an object does not exist or has no valid shape
+- **Exports repeated the solid of each Body** when no object names were given and its last feature was visible
+- **`fillet_edges` and `chamfer_edges` without a list of edges** always failed inside a Body
 - **The server ended if FreeCAD was not open**: it now starts anyway, and connects when a tool is called
 - **Exports displaced the pieces of assemblies**: `export_step`, `export_stl`, `export_3mf`, `export_obj` and `export_iges` ignored the placement of the groups that contain each object
 - **`timeout_ms` over 30 seconds had no effect** in XML-RPC and socket modes

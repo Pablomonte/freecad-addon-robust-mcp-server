@@ -7,6 +7,8 @@ creating, editing, deleting, and inspecting objects.
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freecad_mcp.tools.utils import FEATURE_CHECK_CODE
+
 
 def register_object_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) -> None:
     """Register object-related tools with the Robust MCP Server.
@@ -495,6 +497,7 @@ def register_object_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) ->
                 - name: Result object name
                 - label: Result object label
                 - type_id: Result object type
+                - volume, solids, bounding_box: Measures of the resulting solid
         """
         bridge = await get_bridge()
 
@@ -510,7 +513,7 @@ def register_object_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) ->
         op_type = operation_map[operation]
         result_name = result_name or f"{operation.capitalize()}"
 
-        code = f"""
+        code = f"""{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -535,6 +538,7 @@ try:
         result.Shapes = [obj1, obj2]
 
     doc.recompute()
+    _measures = _check_feature(result)
     doc.commitTransaction()
 except Exception:
     doc.abortTransaction()
@@ -544,6 +548,7 @@ _result_ = {{
     "name": result.Name,
     "label": result.Label,
     "type_id": result.TypeId,
+    **_measures,
 }}
 """
         result = await bridge.execute_python(code)
