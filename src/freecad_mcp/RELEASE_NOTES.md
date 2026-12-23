@@ -10,6 +10,7 @@
 - **`freecad_mcp.fabrication`**: Python library for drawing sheets, cutting DXF and templates. Drawings need the new `fabrication` extra
 - **`freecad-bridge` command**: open FreeCAD with the bridge and run scripts in it from a terminal
 - **Skills** for AI agents in `skills/`: `freecad-fabrication` and `qet` (electrical diagrams, in Spanish)
+- **`build_part`**: draws a whole part in one call, from a list of boxes and cylinders to add and cut, and reports what each step changed. Made for models that run locally
 - **Measures in the results**: PartDesign features and `boolean_operation` return `volume`, `solids` and `bounding_box`, so that a model without vision can check the part
 - **`reversed` in `pocket_sketch`**: without it, a sketch on the plane of the pad could not cut the pad
 

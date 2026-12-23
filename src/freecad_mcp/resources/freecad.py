@@ -681,6 +681,14 @@ Check with: sketch.solve() returns DoF count (0 = fully constrained)""",
                             "key_params": ["type_id", "name", "properties"],
                         },
                         {
+                            "name": "build_part",
+                            "description": (
+                                "Draw a whole part in one call from a list of boxes "
+                                "and cylinders to add and cut"
+                            ),
+                            "key_params": ["name", "total_size", "steps", "replace"],
+                        },
+                        {
                             "name": "create_box",
                             "description": "Create Part::Box primitive",
                             "key_params": ["length", "width", "height"],

@@ -1842,6 +1842,7 @@ The MCP server provides a `freecad://capabilities` resource that returns a compl
 | `list_objects`            | List all objects in a document with their types and properties. |
 | `inspect_object`          | Get detailed information about a specific object.               |
 | `create_object`           | Create a generic FreeCAD object.                                |
+| `build_part`              | Draw a whole part in one call from boxes and cylinders.         |
 | `create_box`              | Create a Part::Box primitive.                                   |
 | `create_cylinder`         | Create a Part::Cylinder primitive.                              |
 | `create_sphere`           | Create a Part::Sphere primitive.                                |

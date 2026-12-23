@@ -186,6 +186,43 @@ Tools for creating and manipulating FreeCAD objects.
 
 ### Primitive Creation
 
+#### build_part
+
+Draw a complete part in one call, adding and cutting boxes and cylinders. The solids stay in the document and can be edited.
+
+```python
+build_part(
+    name: str,                  # Letters, digits and underscores
+    total_size: list[float],    # Outer size [x, y, z] that the part must have
+    steps: list[dict],          # Solids to add and cut, in order
+    replace: bool = False,      # Draw again a part made with this tool
+    doc_name: str | None = None
+) -> dict
+```
+
+Each step has:
+
+| Key        | Use                                                                             |
+| ---------- | ------------------------------------------------------------------------------- |
+| `action`   | `add` or `cut`; the first step adds                                             |
+| `shape`    | `box` or `cylinder`                                                             |
+| `size`     | Box: `[x, y, z]`                                                                |
+| `diameter` | Cylinder                                                                        |
+| `height`   | Cylinder: its length                                                            |
+| `axis`     | Cylinder: `x`, `y` or `z` (default)                                             |
+| `through`  | Cylinder to cut: go through the whole part, whatever the height and the start   |
+| `at`       | Positions, one for each copy: corner of the box, or start of the cylinder       |
+
+The result has the volume that each step added or removed, and the `volume`, `size`, `bounding_box` and number of `solids` of the part. It is an error if a step does nothing, or if the part does not measure `total_size`; then the document does not change.
+
+```python
+build_part(name="Plate", total_size=[60, 40, 5], steps=[
+    {"action": "add", "shape": "box", "size": [60, 40, 5], "at": [[0, 0, 0]]},
+    {"action": "cut", "shape": "cylinder", "diameter": 4, "through": True,
+     "at": [[6, 6, 0], [54, 6, 0], [6, 34, 0], [54, 34, 0]]},
+])
+```
+
 #### create_box
 
 Create a parametric box.

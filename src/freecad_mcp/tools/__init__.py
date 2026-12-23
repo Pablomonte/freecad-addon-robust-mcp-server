@@ -6,6 +6,7 @@ Tools are organized by category:
 - execution: Python code execution tools
 - documents: Document management tools
 - objects: Object creation and manipulation tools
+- parts: A whole part in one call, from a list of solids
 - partdesign: PartDesign workbench tools
 - spreadsheet: Spreadsheet workbench tools for parametric design
 - draft: Draft workbench tools (ShapeString for 3D text)
@@ -32,6 +33,7 @@ from freecad_mcp.tools.jobs import register_job_tools
 from freecad_mcp.tools.macros import register_macro_tools
 from freecad_mcp.tools.objects import register_object_tools
 from freecad_mcp.tools.partdesign import register_partdesign_tools
+from freecad_mcp.tools.parts import register_part_tools
 from freecad_mcp.tools.spreadsheet import register_spreadsheet_tools
 from freecad_mcp.tools.validation import register_validation_tools
 from freecad_mcp.tools.view import register_view_tools
@@ -48,6 +50,7 @@ __all__ = [
     "register_job_tools",
     "register_macro_tools",
     "register_object_tools",
+    "register_part_tools",
     "register_partdesign_tools",
     "register_spreadsheet_tools",
     "register_validation_tools",
@@ -75,6 +78,7 @@ def register_all_tools(
     )
     register_document_tools(mcp, get_bridge_func)
     register_object_tools(mcp, get_bridge_func)
+    register_part_tools(mcp, get_bridge_func)
     register_partdesign_tools(mcp, get_bridge_func)
     register_spreadsheet_tools(mcp, get_bridge_func)
     register_draft_tools(mcp, get_bridge_func)

@@ -1,6 +1,6 @@
 # Tools Reference
 
-The FreeCAD Robust MCP Server provides 162 tools by default and 171 with the
+The FreeCAD Robust MCP Server provides 163 tools by default and 172 with the
 unsafe tool set explicitly enabled. This page provides a quick reference
 organized by category.
 
@@ -23,7 +23,7 @@ For detailed documentation including parameters and examples, see [MCP Tools Ref
 | ----------------------------------------------- | ----- | ------------------------------------ |
 | [Execution](#execution-tools)                   | 5     | Python execution, debugging          |
 | [Documents](#document-tools)                    | 7     | Document management                  |
-| [Primitives](#primitive-tools)                  | 8     | Basic 3D shapes                      |
+| [Primitives](#primitive-tools)                  | 9     | Basic 3D shapes                      |
 | [Part Workbench](#part-workbench-tools)         | 30    | Shape creation, operations, queries  |
 | [Objects](#object-tools)                        | 12    | Object manipulation                  |
 | [PartDesign](#partdesign-tools)                 | 28    | Parametric modeling                  |
@@ -72,6 +72,7 @@ For detailed documentation including parameters and examples, see [MCP Tools Ref
 
 | Tool              | Description                  |
 | ----------------- | ---------------------------- |
+| `build_part`      | Draw a whole part in a call  |
 | `create_box`      | Create a parametric box      |
 | `create_cylinder` | Create a parametric cylinder |
 | `create_sphere`   | Create a parametric sphere   |
@@ -80,6 +81,8 @@ For detailed documentation including parameters and examples, see [MCP Tools Ref
 | `create_wedge`    | Create a tapered wedge       |
 | `create_helix`    | Create a helix curve         |
 | `create_object`   | Create any object by type ID |
+
+`build_part` takes a list of boxes and cylinders to add and cut, and returns the volume that each step changed. It is the best choice for small models that run locally: one call instead of dozens, and no Python code to approve.
 
 ---
 

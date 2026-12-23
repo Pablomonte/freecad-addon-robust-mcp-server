@@ -84,7 +84,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 
 ## Features
 
-- **162 tools by default**: Comprehensive CAD operations including primitives, PartDesign, booleans, and export
+- **163 tools by default**: Comprehensive CAD operations including primitives, PartDesign, booleans, and export
 - **From model to workshop**: Interference and motion checks, verified STEP, cutting DXF, drilling templates and manual figures
 - **Background jobs**: Work that takes minutes does not time out
 - **`freecad-bridge` command**: Run scripts in a FreeCAD session from a terminal
@@ -185,7 +185,7 @@ They are not sandboxed. Enable them only in an isolated, trusted environment:
 FREECAD_ENABLE_UNSAFE_TOOLS=true freecad-mcp
 ```
 
-This expands the registry from 162 to 171 tools. Loopback binding reduces network
+This expands the registry from 163 to 172 tools. Loopback binding reduces network
 exposure, but it is not an authentication boundary against other local processes.
 Binding HTTP to a non-loopback address is an explicit deployment decision and
 requires an authentication/reverse-proxy boundary.
@@ -370,7 +370,7 @@ FREECAD_MODE=embedded freecad-mcp
 
 ### Available Tools
 
-The Robust MCP Server provides **162 tools by default**, or 171 when unsafe tools
+The Robust MCP Server provides **163 tools by default**, or 172 when unsafe tools
 are explicitly enabled. Tools marked with **GUI** require FreeCAD to be running
 in GUI mode; they will return an error in headless mode.
 

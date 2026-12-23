@@ -142,6 +142,7 @@ No special handling needed on your part.
 
 | Task | Tool(s) |
 |------|---------|
+| Box, plate, bracket with holes | `build_part` (the whole part in one call) |
 | Create parametric part | `create_partdesign_body` → `create_sketch` → `pad_sketch` |
 | Simple primitive | `create_box`, `create_cylinder`, `create_sphere` |
 | Combine shapes | `boolean_operation(operation="fuse/cut/common")` or `fuse_all` |

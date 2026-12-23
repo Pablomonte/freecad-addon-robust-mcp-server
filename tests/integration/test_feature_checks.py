@@ -1,4 +1,4 @@
-"""Integration tests for parts that FreeCAD cannot compute.
+"""Integration tests for parts that FreeCAD cannot compute, and for `build_part`.
 
 They run the MCP tools against a running FreeCAD, with or without interface. FreeCAD
 does not raise when a feature fails, and the tools used to report it as done.
@@ -21,6 +21,7 @@ from freecad_mcp.tools.documents import register_document_tools
 from freecad_mcp.tools.export import register_export_tools
 from freecad_mcp.tools.objects import register_object_tools
 from freecad_mcp.tools.partdesign import register_partdesign_tools
+from freecad_mcp.tools.parts import register_part_tools
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -51,6 +52,7 @@ async def tools() -> AsyncIterator[dict[str, Any]]:
         register_export_tools,
         register_object_tools,
         register_partdesign_tools,
+        register_part_tools,
     ):
         register(mcp, get_bridge)
     await registered["create_document"](name=DOCUMENT)
@@ -146,3 +148,123 @@ async def test_empty_intersection_is_rolled_back(tools: dict[str, Any]) -> None:
         await tools["boolean_operation"](
             operation="common", object1_name="Box", object2_name="Ball"
         )
+
+
+SIZE = [30, 30, 35]
+CASE = [
+    {"action": "add", "shape": "box", "size": [30, 30, 35], "at": [[0, 0, 0]]},
+    {"action": "cut", "shape": "box", "size": [26, 26, 33], "at": [[2, 2, 2]]},
+]
+
+
+async def test_build_part_measures_each_step(tools: dict[str, Any]) -> None:
+    """Holes along the three axes, and several copies in one step."""
+    holes = [
+        {"action": "cut", "shape": "cylinder", "diameter": 4, "height": 2, **place}
+        for place in (
+            {"axis": "z", "at": [[15, 15, 0]]},
+            {"axis": "x", "at": [[0, 15, 10], [28, 15, 10]]},
+            {"axis": "y", "at": [[15, 0, 10], [15, 28, 10]]},
+        )
+    ]
+    part = await tools["build_part"](
+        name="Case", total_size=SIZE, steps=[*CASE, *holes]
+    )
+    hole = -math.pi * 4 * 2
+    changes = [step["volume_change"] for step in part["steps"]]
+    expected = [31500, -26 * 26 * 33, hole, 2 * hole, 2 * hole]
+    assert changes == pytest.approx(expected, abs=0.01)
+    assert (part["name"], part["size"], part["solids"]) == ("Case", [30, 30, 35], 1)
+    assert "warning" not in part
+
+
+async def test_build_part_error_keeps_the_document(tools: dict[str, Any]) -> None:
+    """A wrong position leaves nothing, and a failed redraw keeps the part."""
+
+    async def names() -> list[str]:
+        return [obj["name"] for obj in await tools["list_objects"](doc_name=DOCUMENT)]
+
+    wrong = [CASE[0], {**CASE[1], "at": [[100, 0, 0]]}]
+    before = await names()
+    with pytest.raises(ValueError, match=r"Step 2: the box .* is outside the part"):
+        await tools["build_part"](name="Case", total_size=SIZE, steps=wrong)
+    assert await names() == before
+
+    await tools["build_part"](name="Case", total_size=SIZE, steps=CASE)
+    drawn = await names()
+    with pytest.raises(ValueError, match="already exists"):
+        await tools["build_part"](name="Case", total_size=SIZE, steps=CASE)
+    with pytest.raises(ValueError, match="outside the part"):
+        await tools["build_part"](
+            name="Case", total_size=SIZE, steps=wrong, replace=True
+        )
+    assert await names() == drawn
+
+
+async def test_build_part_replaces_the_whole_part(tools: dict[str, Any]) -> None:
+    """The solids of the previous part do not stay behind."""
+    await tools["build_part"](name="Case", total_size=SIZE, steps=CASE)
+    part = await tools["build_part"](
+        name="Case", total_size=SIZE, steps=CASE[:1], replace=True
+    )
+    assert part["volume"] == pytest.approx(31500)
+    objects = await tools["list_objects"](doc_name=DOCUMENT)
+    assert [o["name"] for o in objects if o["type_id"].startswith("Part::")] == ["Case"]
+
+
+async def test_build_part_does_not_replace_other_objects(
+    tools: dict[str, Any],
+) -> None:
+    """`replace` is only for parts made with this tool."""
+    await tools["create_box"](name="Mine")
+    with pytest.raises(ValueError, match="was not made with build_part"):
+        await tools["build_part"](
+            name="Mine", total_size=SIZE, steps=CASE, replace=True
+        )
+
+
+async def test_build_part_warns_of_loose_pieces(tools: dict[str, Any]) -> None:
+    """Two solids that do not touch are usually a wrong position."""
+    apart = {"action": "add", "shape": "box", "size": [5, 5, 5], "at": [[50, 0, 0]]}
+    part = await tools["build_part"](
+        name="Case", total_size=[55, 30, 35], steps=[CASE[0], apart]
+    )
+    assert part["solids"] == 2
+    assert "2 loose pieces" in part["warning"]
+
+
+@pytest.mark.parametrize(("axis", "length"), [("x", 30), ("y", 30), ("z", 35)])
+async def test_build_part_hole_through_the_part(
+    tools: dict[str, Any], axis: str, length: float
+) -> None:
+    """`through` ignores where the cylinder starts."""
+    hole = {"action": "cut", "shape": "cylinder", "diameter": 4, "axis": axis}
+    steps = [CASE[0], {**hole, "through": True, "at": [[15, 15, 17]]}]
+    part = await tools["build_part"](name="Case", total_size=SIZE, steps=steps)
+    removed = part["steps"][1]["volume_change"]
+    assert removed == pytest.approx(-math.pi * 4 * length, abs=0.01)
+    assert "warning" not in part["steps"][1]
+
+
+async def test_build_part_warns_of_shallow_holes(tools: dict[str, Any]) -> None:
+    """Starting in the middle of the part makes half of the hole."""
+    hole = {"action": "cut", "shape": "cylinder", "diameter": 4, "height": 35}
+    steps = [CASE[0], {**hole, "at": [[15, 15, 17.5]]}]
+    part = await tools["build_part"](name="Case", total_size=SIZE, steps=steps)
+    assert "Only 50% of the cylinder" in part["steps"][1]["warning"]
+
+
+async def test_build_part_checks_the_total_size(tools: dict[str, Any]) -> None:
+    """A wall placed after the base, instead of on its end, makes the part longer."""
+    base = {"action": "add", "shape": "box", "size": [50, 30, 4], "at": [[0, 0, 0]]}
+    wall = {"action": "add", "shape": "box", "size": [4, 30, 40]}
+    size = [50, 30, 40]
+    message = r"measures \[54.*along X it goes from 0 \(step 1\) to 54 \(step 2\)\."
+    with pytest.raises(ValueError, match=message):
+        await tools["build_part"](
+            name="Bracket", total_size=size, steps=[base, {**wall, "at": [[50, 0, 0]]}]
+        )
+    part = await tools["build_part"](
+        name="Bracket", total_size=size, steps=[base, {**wall, "at": [[46, 0, 0]]}]
+    )
+    assert part["size"] == size
