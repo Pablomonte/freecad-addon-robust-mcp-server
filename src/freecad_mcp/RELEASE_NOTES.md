@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **`inspect_object` failed with objects that point to others or have no shape**, such as booleans and Bodies
 - **Axes and planes of the second Body and later were not found**: revolutions, grooves, patterns, mirrors, datums and drafts only worked in the first Body
 - **`get_sketch_info` always gave 0 degrees of freedom**, so sketches without constraints looked fully constrained
 - **The server ended if the working folder had a `.env` file of another program**
