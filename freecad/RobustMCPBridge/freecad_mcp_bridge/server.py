@@ -184,6 +184,22 @@ class ExecutionRequest:
         self.finished: float | None = None
         self.result: dict[str, Any] | None = None
         self.completed = threading.Event()
+        self._cancelled = False
+        self._lock = threading.Lock()
+
+    def begin(self) -> bool:
+        """Mark the request as running, unless its caller already gave up."""
+        with self._lock:
+            if self._cancelled:
+                return False
+            self.started = time.time()
+            return True
+
+    def cancel(self) -> bool:
+        """Keep a queued request from running. Return False if it already began."""
+        with self._lock:
+            self._cancelled = self.started is None
+            return self._cancelled
 
     @property
     def state(self) -> str:
@@ -768,9 +784,10 @@ class FreecadMCPPlugin:
                 request = self._request_queue.get_nowait()
             except queue.Empty:
                 break
+            if not request.begin():
+                continue
             try:
                 self._job_running = request.request_id is not None
-                request.started = time.time()
                 request.result = self._execute_code_sync(request.code)
                 # Track request for status bar
                 self._record_request()
@@ -806,13 +823,19 @@ class FreecadMCPPlugin:
                 "error_type": "InternalError",
                 "error_message": "No result returned",
             }
-        else:
-            return {
-                "success": False,
-                "error_type": "TimeoutError",
-                "error_message": f"Execution timed out after {timeout_ms}ms",
-                "execution_time_ms": timeout_ms,
-            }
+        # Running code cannot be interrupted, but code that is still in the queue
+        # must not change the document after the client was told that it failed
+        detail = (
+            "FreeCAD was busy, so the code was cancelled and did not run"
+            if request.cancel()
+            else "the code already started and may still finish in FreeCAD"
+        )
+        return {
+            "success": False,
+            "error_type": "TimeoutError",
+            "error_message": f"Execution timed out after {timeout_ms}ms: {detail}",
+            "execution_time_ms": timeout_ms,
+        }
 
     # =========================================================================
     # Jobs (long-running code)

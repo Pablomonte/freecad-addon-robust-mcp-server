@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **Requests that timed out in the queue ran later**: if FreeCAD was busy, the client got an error and the code still changed the document afterwards
 - **`close_document(save_changes=True)` lost the changes if they could not be saved**: the document now stays open, and the tool fails with the reason
 - **`recompute_document` reported success with broken objects**: it now lists them in `invalid_objects`
 - **Names could run as code in FreeCAD**: an object, sketch or file name with braces was evaluated, even with the unsafe tools disabled. Names with quotes failed with a syntax error

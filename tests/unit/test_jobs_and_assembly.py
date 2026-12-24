@@ -71,6 +71,26 @@ def plugin(monkeypatch):
 
 
 class TestBridgeJobs:
+    def test_request_that_timed_out_in_the_queue_does_not_run(self, plugin):
+        """The client was told that it failed, so it must not run later."""
+        result = plugin._execute_via_queue("raise SystemError", 1)
+        assert result["error_type"] == "TimeoutError"
+        assert "did not run" in result["error_message"]
+        plugin._execute_code_sync = MagicMock()
+        plugin._process_queue()
+        plugin._execute_code_sync.assert_not_called()
+
+    def test_running_request_is_not_reported_as_cancelled(self, plugin):
+        """Code that already began cannot be stopped, and the error says so."""
+        release = threading.Event()
+        plugin._execute_code_sync = lambda code: release.wait(5) and {"success": True}
+        worker = threading.Timer(0.02, plugin._process_queue)
+        worker.start()
+        result = plugin._execute_via_queue("pass", 200)
+        release.set()
+        worker.join()
+        assert "may still finish" in result["error_message"]
+
     def test_life_of_a_job(self, plugin):
         job_id = plugin.start_job("print('hi')\n_result_ = {1: 2**40}", "demo")
         assert plugin.get_job(job_id)["state"] == "queued"
