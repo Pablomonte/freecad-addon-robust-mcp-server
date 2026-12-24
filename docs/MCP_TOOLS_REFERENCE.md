@@ -593,6 +593,24 @@ add_sketch_arc(
 ) -> dict
 ```
 
+#### add_sketch_arc_ellipse
+
+Add an elliptical arc to a sketch. Angles are in degrees; the start and the end are measured from the major axis, counterclockwise.
+
+```python
+add_sketch_arc_ellipse(
+    sketch_name: str,
+    center_x: float,
+    center_y: float,
+    major_angle: float,
+    major_radius: float,
+    minor_radius: float,
+    start_angle: float,
+    end_angle: float,
+    doc_name: str | None = None
+) -> dict
+```
+
 #### add_sketch_point
 
 Add a point to a sketch (useful for hole centers).
@@ -683,7 +701,8 @@ pocket_sketch(
     type: str = "Length",  # "Length", "ThroughAll", "UpToFirst", "UpToFace"
     reversed: bool = False,
     name: str | None = None,
-    doc_name: str | None = None
+    doc_name: str | None = None,
+    symmetric: bool = False
 ) -> dict
 ```
 

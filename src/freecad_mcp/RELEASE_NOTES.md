@@ -4,6 +4,7 @@
 
 ### Added
 
+- **`add_sketch_arc_ellipse`**, and `symmetric` in `pocket_sketch`
 - **Background jobs**: `get_job_status`, `wait_for_job`, `list_jobs` and, with unsafe tools enabled, `start_python_job`. They need the matching version of the Robust MCP Bridge
 - **Assembly tools**: `export_verified_step`, `check_interferences`, `check_motion_clearance`, `get_parts_list`, `render_views` and `export_html_viewer`
 - **Fabrication tools**: `create_cut_dxf`, `export_face_dxf`, `inspect_dxf`, `preview_dxf`, `calculate_flat_pattern` and `create_drill_template`

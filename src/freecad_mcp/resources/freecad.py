@@ -949,6 +949,17 @@ Check with: sketch.DoF is the number of degrees of freedom (0 = fully constraine
                             ],
                         },
                         {
+                            "name": "add_sketch_arc_ellipse",
+                            "description": "Add an elliptical arc to a sketch",
+                            "key_params": [
+                                "sketch_name",
+                                "major_radius",
+                                "minor_radius",
+                                "start_angle",
+                                "end_angle",
+                            ],
+                        },
+                        {
                             "name": "add_sketch_polygon",
                             "description": "Add regular polygon to sketch",
                             "key_params": [

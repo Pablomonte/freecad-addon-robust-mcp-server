@@ -1,6 +1,6 @@
 # Tools Reference
 
-The FreeCAD Robust MCP Server provides 163 tools by default and 172 with the
+The FreeCAD Robust MCP Server provides 164 tools by default and 173 with the
 unsafe tool set explicitly enabled. This page provides a quick reference
 organized by category.
 
@@ -26,7 +26,7 @@ For detailed documentation including parameters and examples, see [MCP Tools Ref
 | [Primitives](#primitive-tools)                  | 9     | Basic 3D shapes                      |
 | [Part Workbench](#part-workbench-tools)         | 30    | Shape creation, operations, queries  |
 | [Objects](#object-tools)                        | 12    | Object manipulation                  |
-| [PartDesign](#partdesign-tools)                 | 28    | Parametric modeling                  |
+| [PartDesign](#partdesign-tools)                 | 29    | Parametric modeling                  |
 | [Sketcher Geometry](#sketcher-geometry-tools)   | 18    | Sketch shapes and operations         |
 | [Sketcher Constraints](#sketcher-constraints)   | 17    | Sketch constraints and dimensions    |
 | [Spreadsheet](#spreadsheet-tools)               | 10    | Parametric design with spreadsheets  |
