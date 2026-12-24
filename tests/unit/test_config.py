@@ -105,3 +105,11 @@ class TestTransportType:
     def test_http_value(self):
         """HTTP should have correct string value."""
         assert TransportType.HTTP.value == "http"
+
+
+def test_env_file_of_another_project_is_accepted(tmp_path, monkeypatch):
+    """The .env of the working folder may have variables of other programs."""
+    (tmp_path / ".env").write_text("SOME_API_URL=x\nFREECAD_LOG_LEVEL=DEBUG\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FREECAD_LOG_LEVEL", raising=False)
+    assert ServerConfig().log_level == "DEBUG"

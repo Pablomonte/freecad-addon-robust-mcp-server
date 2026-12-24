@@ -51,6 +51,8 @@ class ServerConfig(BaseSettings):
         env_prefix="FREECAD_",
         env_file=".env",
         env_file_encoding="utf-8",
+        # The .env of the working folder also has variables of other programs
+        extra="ignore",
         case_sensitive=False,
     )
 

@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **The server ended if the working folder had a `.env` file of another program**
 - **Requests that timed out in the queue ran later**: if FreeCAD was busy, the client got an error and the code still changed the document afterwards
 - **`close_document(save_changes=True)` lost the changes if they could not be saved**: the document now stays open, and the tool fails with the reason
 - **`recompute_document` reported success with broken objects**: it now lists them in `invalid_objects`
