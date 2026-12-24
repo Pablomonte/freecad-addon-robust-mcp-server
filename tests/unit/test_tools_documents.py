@@ -216,30 +216,41 @@ class TestDocumentTools:
 
     @pytest.mark.asyncio
     async def test_close_document_with_save(self, register_tools, mock_bridge):
-        """close_document should save before closing when requested."""
-        mock_bridge.save_document = AsyncMock(return_value="/tmp/doc.FCStd")
+        """close_document should save and close in a single request."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True, result=True, stdout="", stderr="", execution_time_ms=5.0
+            )
+        )
         mock_bridge.close_document = AsyncMock()
 
         close_document = register_tools["close_document"]
         result = await close_document(doc_name="TestDoc", save_changes=True)
 
-        assert result["success"] is True
-        assert result["saved"] is True
-        mock_bridge.save_document.assert_called_once_with("TestDoc")
-        mock_bridge.close_document.assert_called_once_with("TestDoc")
+        assert result == {"success": True, "saved": True}
+        code = mock_bridge.execute_python.call_args.args[0]
+        assert code.index("saveAs") < code.index("closeDocument")
+        mock_bridge.close_document.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_close_document_save_failure(self, register_tools, mock_bridge):
-        """close_document should still close even if save fails."""
-        mock_bridge.save_document = AsyncMock(side_effect=Exception("Save failed"))
+        """close_document should not close a document that it could not save."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=False,
+                result=None,
+                stdout="",
+                stderr="",
+                execution_time_ms=5.0,
+                error_traceback="Save failed",
+            )
+        )
         mock_bridge.close_document = AsyncMock()
 
         close_document = register_tools["close_document"]
-        result = await close_document(doc_name="TestDoc", save_changes=True)
-
-        assert result["success"] is True
-        assert result["saved"] is False
-        mock_bridge.close_document.assert_called_once()
+        with pytest.raises(ValueError, match="Save failed"):
+            await close_document(doc_name="TestDoc", save_changes=True)
+        mock_bridge.close_document.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_recompute_document_success(self, register_tools, mock_bridge):
@@ -247,7 +258,7 @@ class TestDocumentTools:
         mock_bridge.execute_python = AsyncMock(
             return_value=ExecutionResult(
                 success=True,
-                result=True,
+                result={"success": True, "invalid_objects": []},
                 stdout="",
                 stderr="",
                 execution_time_ms=5.0,
@@ -281,3 +292,27 @@ class TestDocumentTools:
 
         assert result["success"] is False
         assert result["error"] == "No document found"
+
+    @pytest.mark.asyncio
+    async def test_recompute_document_with_broken_objects(
+        self, register_tools, mock_bridge
+    ):
+        """recompute_document should fail if an object could not be computed."""
+        broken = [
+            {"document": "D", "name": "Pad", "label": "Pad", "state": ["Invalid"]}
+        ]
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=True,
+                result={"success": False, "invalid_objects": broken},
+                stdout="",
+                stderr="",
+                execution_time_ms=5.0,
+            )
+        )
+
+        result = await register_tools["recompute_document"]()
+
+        assert result["success"] is False
+        assert result["invalid_objects"] == broken
+        assert result["error"]

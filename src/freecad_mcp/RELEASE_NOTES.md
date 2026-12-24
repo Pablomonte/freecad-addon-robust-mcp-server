@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- **`close_document(save_changes=True)` lost the changes if they could not be saved**: the document now stays open, and the tool fails with the reason
+- **`recompute_document` reported success with broken objects**: it now lists them in `invalid_objects`
 - **Names could run as code in FreeCAD**: an object, sketch or file name with braces was evaluated, even with the unsafe tools disabled. Names with quotes failed with a syntax error
 - **Failed features were reported as created**: PartDesign features and `boolean_operation` now fail with the reason given by FreeCAD and leave nothing in the document. A cut that removes no material is also an error
 - **Empty files were reported as exported**: the export tools now fail if an object does not exist or has no valid shape

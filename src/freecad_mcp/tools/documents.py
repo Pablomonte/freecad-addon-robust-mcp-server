@@ -181,22 +181,37 @@ def register_document_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) 
             Dictionary with close result:
                 - success: Whether close was successful
                 - saved: Whether document was saved before closing
+
+        Raises:
+            ValueError: If the changes cannot be saved. The document stays open.
         """
         bridge = await get_bridge()
 
-        saved = False
-        if save_changes:
-            try:
-                await bridge.save_document(doc_name)
-                saved = True
-            except Exception:
-                pass
+        if not save_changes:
+            await bridge.close_document(doc_name)
+            return {"success": True, "saved": False}
 
-        await bridge.close_document(doc_name)
-        return {
-            "success": True,
-            "saved": saved,
-        }
+        # Save and close in one request, so nothing changes the document in between
+        code = f"""
+doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
+if doc is None:
+    raise ValueError("No document found")
+if not doc.FileName:
+    raise ValueError(
+        "The document was never saved, so it stays open. Use save_document with a path."
+    )
+if getattr(doc, "Partial", False):
+    # FreeCAD skips saving partial documents without raising an error
+    raise RuntimeError("Document is partially loaded; open it fully before saving")
+if doc.saveAs(doc.FileName) is False:
+    raise RuntimeError("Document save failed, so it stays open")
+FreeCAD.closeDocument(doc.Name)
+_result_ = True
+"""
+        result = await bridge.execute_python(code)
+        if not result.success:
+            raise ValueError(result.error_traceback or "Failed to save the document")
+        return {"success": True, "saved": True}
 
     @mcp.tool()
     async def recompute_document(doc_name: str | None = None) -> dict[str, Any]:
@@ -207,7 +222,10 @@ def register_document_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) 
 
         Returns:
             Dictionary with recompute result:
-                - success: Whether recompute was successful
+                - success: Whether every object could be computed
+                - invalid_objects: Objects that FreeCAD could not compute, with
+                  document, name, label and state
+                - error: Reason of the failure, or None
         """
         bridge = await get_bridge()
         code = f"""
@@ -215,10 +233,22 @@ doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({d
 if doc is None:
     raise ValueError("No document found")
 doc.recompute()
-_result_ = True
+_invalid = [
+    {{"document": o.Document.Name, "name": o.Name, "label": o.Label, "state": list(o.State)}}
+    for o in FreeCAD.getDependentObjects(doc.Objects)
+    if "Invalid" in o.State or "Error" in o.State
+]
+_result_ = {{"success": not _invalid, "invalid_objects": _invalid}}
 """
         result = await bridge.execute_python(code)
+        if not result.success or not isinstance(result.result, dict):
+            return {
+                "success": False,
+                "invalid_objects": [],
+                "error": result.error_traceback or "Failed to recompute the document",
+            }
+        broken = not result.result["success"]
         return {
-            "success": result.success,
-            "error": result.error_traceback if not result.success else None,
+            **result.result,
+            "error": "Some objects could not be computed" if broken else None,
         }
