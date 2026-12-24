@@ -2981,7 +2981,8 @@ except Exception:
                 - constraint_count: Number of constraints
                 - external_geometry_count: Number of external geometry references
                 - fully_constrained: Whether sketch is fully constrained
-                - dof: Degrees of freedom remaining
+                - dof: Degrees of freedom remaining, or None if FreeCAD does not
+                  report them. Recompute the document first if it changed
         """
         bridge = await get_bridge()
 
@@ -2998,7 +2999,7 @@ _result_ = {{
     "constraint_count": sketch.ConstraintCount,
     "external_geometry_count": sum(len(_s) for _, _s in sketch.ExternalGeometry),
     "fully_constrained": sketch.FullyConstrained if hasattr(sketch, "FullyConstrained") else None,
-    "dof": sketch.solve() if hasattr(sketch, "solve") else None,
+    "dof": getattr(sketch, "DoF", None),
 }}
 """
         result = await bridge.execute_python(code)

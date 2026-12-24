@@ -458,7 +458,7 @@ Check for this pattern and handle gracefully.""",
                     "problem": "Sketches with free degrees of freedom",
                     "symptom": "Geometry moves unexpectedly on recompute",
                     "solution": """Add constraints or use the construction mode.
-Check with: sketch.solve() returns DoF count (0 = fully constrained)""",
+Check with: sketch.DoF is the number of degrees of freedom (0 = fully constrained)""",
                 },
                 "invalid_booleans": {
                     "problem": "Boolean operations on non-overlapping shapes",

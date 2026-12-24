@@ -1106,6 +1106,9 @@ class TestPartDesignTools:
         assert result["constraint_count"] == 8
         assert result["is_fully_constrained"] is True
         mock_bridge.execute_python.assert_called_once()
+        code = mock_bridge.execute_python.call_args.args[0]
+        assert '"DoF"' in code
+        assert "solve()" not in code
 
     @pytest.mark.asyncio
     async def test_toggle_construction(self, register_tools, mock_bridge):
