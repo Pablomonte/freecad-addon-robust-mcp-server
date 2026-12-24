@@ -32,16 +32,20 @@ Example:
 """
 
 import argparse
+import functools
+import inspect
 import logging
 import os
 import sys
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
 
+from mcp import MCPError
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from freecad_mcp.config import FreecadMode, TransportType, get_config
 
@@ -191,8 +195,36 @@ async def lifespan(_server: MCPServer) -> AsyncIterator[None]:
             _bridge = None
 
 
+def _with_reason(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Make the errors of a tool reach the client with their reason."""
+
+    @functools.wraps(func)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            result = func(*args, **kwargs)
+            return await result if inspect.isawaitable(result) else result
+        except (MCPError, ToolError):
+            raise
+        except Exception as e:
+            raise ToolError(str(e) or type(e).__name__) from e
+
+    return wrapper
+
+
+class FreecadMCPServer(MCPServer):
+    """MCP server that explains why a tool failed.
+
+    Since version 2.2 the MCP library only sends the text of a ``ToolError``. The
+    tools raise other exceptions, whose text says what to fix in the part.
+    """
+
+    def add_tool(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
+        """Register a tool whose errors keep their text."""
+        super().add_tool(_with_reason(fn), *args, **kwargs)
+
+
 # Create the Robust MCP Server instance with lifespan
-mcp = MCPServer(
+mcp = FreecadMCPServer(
     name="freecad-mcp",
     version=get_package_version(),
     lifespan=lifespan,

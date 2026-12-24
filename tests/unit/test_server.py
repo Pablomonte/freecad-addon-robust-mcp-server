@@ -604,3 +604,33 @@ class TestStdioProtocolCleanliness:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
+
+
+class TestToolErrors:
+    """Tests for the errors that the client receives."""
+
+    @pytest.mark.asyncio
+    async def test_client_receives_the_reason(self):
+        """The MCP library hides the text of errors that are not ToolError."""
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from freecad_mcp.server import FreecadMCPServer
+
+        server = FreecadMCPServer("test")
+
+        @server.tool()
+        async def pad(length: float) -> str:
+            """Pad a sketch."""
+            raise ValueError(f"Wire is not closed ({length})")
+
+        with pytest.raises(ToolError, match=r"Wire is not closed \(3\.0\)"):
+            await server.call_tool("pad", {"length": 3})
+        (tool,) = await server.list_tools()
+        assert tool.description == "Pad a sketch."
+        assert tool.input_schema["properties"]["length"]["type"] == "number"
+
+    def test_the_server_uses_it(self):
+        """The tools are registered in the server that explains errors."""
+        import freecad_mcp.server as server_module
+
+        assert isinstance(server_module.mcp, server_module.FreecadMCPServer)
