@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **Names could run as code in FreeCAD**: an object, sketch or file name with braces was evaluated, even with the unsafe tools disabled. Names with quotes failed with a syntax error
 - **Failed features were reported as created**: PartDesign features and `boolean_operation` now fail with the reason given by FreeCAD and leave nothing in the document. A cut that removes no material is also an error
 - **Empty files were reported as exported**: the export tools now fail if an object does not exist or has no valid shape
 - **Exports repeated the solid of each Body** when no object names were given and its last feature was visible
