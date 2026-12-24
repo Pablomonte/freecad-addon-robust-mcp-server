@@ -1612,7 +1612,7 @@ try:
     axis = {base_axis!r}
     axis_obj = _origin(body, axis)
     datum.AttachmentSupport = [(axis_obj, "")]
-    datum.MapMode = "ObjectXY"
+    datum.MapMode = "TwoPointLine"
 
     doc.recompute()
     doc.commitTransaction()

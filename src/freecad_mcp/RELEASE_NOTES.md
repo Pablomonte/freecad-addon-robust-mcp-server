@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **`create_datum_line` always left an invalid line**, because FreeCAD does not implement the attachment mode that it used
 - **`draft_shapestring_to_sketch` lost the trimmed curves and holes of letters**, so the text could not be extruded. It now keeps the outlines and the chosen plane, or fails with the reason. `draft_shapestring` returns the internal name, which other tools accept
 - **`get_console_output` was always empty**: it now reads the Report view, and fails if the session has no console history, as without interface
 - **`inspect_object` failed with objects that point to others or have no shape**, such as booleans and Bodies
