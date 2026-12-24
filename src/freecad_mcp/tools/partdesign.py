@@ -10,7 +10,7 @@ comprehensive PartDesign coverage.
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from freecad_mcp.tools.utils import FEATURE_CHECK_CODE
+from freecad_mcp.tools.utils import FEATURE_CHECK_CODE, ORIGIN_CODE
 
 
 def register_partdesign_tools(
@@ -79,7 +79,7 @@ def register_partdesign_tools(
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{ORIGIN_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     doc = FreeCAD.newDocument("Unnamed")
@@ -101,7 +101,7 @@ try:
         # Check which property exists and use the appropriate one
         plane = {plane!r}
         if plane in ["XY_Plane", "XZ_Plane", "YZ_Plane"]:
-            plane_obj = body.Origin.getObject(plane)
+            plane_obj = _origin(body, plane)
             if hasattr(sketch, "AttachmentSupport"):
                 sketch.AttachmentSupport = [(plane_obj, "")]
             else:
@@ -637,7 +637,7 @@ _result_ = {{
         """
         bridge = await get_bridge()
 
-        code = f"""{FEATURE_CHECK_CODE}
+        code = f"""{ORIGIN_CODE}{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 sketch = doc.getObject({sketch_name!r})
 if sketch is None:
@@ -672,7 +672,7 @@ try:
     axis_name = {axis!r}
     if axis_name.startswith("Base_"):
         axis_ref = axis_name.replace("Base_", "")
-        rev.ReferenceAxis = (body.Origin.getObject(f"{{axis_ref}}_Axis"), [""])
+        rev.ReferenceAxis = (_origin(body, f"{{axis_ref}}_Axis"), [""])
     elif axis_name.startswith("Sketch_"):
         if axis_name == "Sketch_V":
             rev.ReferenceAxis = (sketch, ["V_Axis"])
@@ -735,7 +735,7 @@ _result_ = {{
         """
         bridge = await get_bridge()
 
-        code = f"""{FEATURE_CHECK_CODE}
+        code = f"""{ORIGIN_CODE}{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 sketch = doc.getObject({sketch_name!r})
 if sketch is None:
@@ -770,7 +770,7 @@ try:
     axis_name = {axis!r}
     if axis_name.startswith("Base_"):
         axis_ref = axis_name.replace("Base_", "")
-        groove.ReferenceAxis = (body.Origin.getObject(f"{{axis_ref}}_Axis"), [""])
+        groove.ReferenceAxis = (_origin(body, f"{{axis_ref}}_Axis"), [""])
     elif axis_name.startswith("Sketch_"):
         if axis_name == "Sketch_V":
             groove.ReferenceAxis = (sketch, ["V_Axis"])
@@ -928,7 +928,7 @@ _result_ = {{
         """
         bridge = await get_bridge()
 
-        code = f"""{FEATURE_CHECK_CODE}
+        code = f"""{ORIGIN_CODE}{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 feature = doc.getObject({feature_name!r})
 if feature is None:
@@ -956,7 +956,7 @@ try:
 
     # Set direction
     dir_name = {direction!r}
-    pattern.Direction = (body.Origin.getObject(f"{{dir_name}}_Axis"), [""])
+    pattern.Direction = (_origin(body, f"{{dir_name}}_Axis"), [""])
 
     doc.recompute()
     _measures = _check_feature(pattern)
@@ -1007,7 +1007,7 @@ _result_ = {{
         """
         bridge = await get_bridge()
 
-        code = f"""{FEATURE_CHECK_CODE}
+        code = f"""{ORIGIN_CODE}{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 feature = doc.getObject({feature_name!r})
 if feature is None:
@@ -1035,7 +1035,7 @@ try:
 
     # Set axis
     axis_name = {axis!r}
-    pattern.Axis = (body.Origin.getObject(f"{{axis_name}}_Axis"), [""])
+    pattern.Axis = (_origin(body, f"{{axis_name}}_Axis"), [""])
 
     doc.recompute()
     _measures = _check_feature(pattern)
@@ -1093,7 +1093,7 @@ _result_ = {{
 
         plane_ref = plane_map[plane]
 
-        code = f"""{FEATURE_CHECK_CODE}
+        code = f"""{ORIGIN_CODE}{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 feature = doc.getObject({feature_name!r})
 if feature is None:
@@ -1116,7 +1116,7 @@ try:
     mirror_name = {name!r} or "Mirrored"
     mirror = body.newObject("PartDesign::Mirrored", mirror_name)
     mirror.Originals = [feature]
-    mirror.MirrorPlane = (body.Origin.getObject({plane_ref!r}), [""])
+    mirror.MirrorPlane = (_origin(body, {plane_ref!r}), [""])
 
     doc.recompute()
     _measures = _check_feature(mirror)
@@ -1524,7 +1524,7 @@ _result_ = {{
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{ORIGIN_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1541,7 +1541,7 @@ try:
 
     # Set reference plane
     plane = {base_plane!r}
-    plane_obj = body.Origin.getObject(plane)
+    plane_obj = _origin(body, plane)
     datum.AttachmentSupport = [(plane_obj, "")]
     datum.MapMode = "FlatFace"
     datum.MapPathParameter = 0
@@ -1593,7 +1593,7 @@ except Exception:
         """
         bridge = await get_bridge()
 
-        code = f"""
+        code = f"""{ORIGIN_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1610,7 +1610,7 @@ try:
 
     # Set reference axis
     axis = {base_axis!r}
-    axis_obj = body.Origin.getObject(axis)
+    axis_obj = _origin(body, axis)
     datum.AttachmentSupport = [(axis_obj, "")]
     datum.MapMode = "ObjectXY"
 
@@ -1658,7 +1658,7 @@ except Exception:
 
         pos = position if position else [0, 0, 0]
 
-        code = f"""
+        code = f"""{ORIGIN_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1674,7 +1674,7 @@ try:
     datum = body.newObject("PartDesign::Point", datum_name)
 
     # Set offset from origin
-    origin_point = body.Origin.getObject("Point")
+    origin_point = _origin(body, "Point")
     datum.AttachmentSupport = [(origin_point, "")]
     datum.MapMode = "ObjectOrigin"
     datum.AttachmentOffset = FreeCAD.Placement(
@@ -1738,7 +1738,7 @@ except Exception:
         # Use actual None or list, not string "None"
         faces_param = faces if faces else None
 
-        code = f"""{FEATURE_CHECK_CODE}
+        code = f"""{ORIGIN_CODE}{FEATURE_CHECK_CODE}
 doc = FreeCAD.ActiveDocument if {doc_name!r} is None else FreeCAD.getDocument({doc_name!r})
 if doc is None:
     raise ValueError("No document found")
@@ -1774,7 +1774,7 @@ try:
     plane_name = {plane!r}
     plane_map = {{"XY": "XY_Plane", "XZ": "XZ_Plane", "YZ": "YZ_Plane"}}
     if plane_name in plane_map:
-        plane_obj = body.Origin.getObject(plane_map[plane_name])
+        plane_obj = _origin(body, plane_map[plane_name])
         draft.NeutralPlane = (plane_obj, "")
 
     doc.recompute()

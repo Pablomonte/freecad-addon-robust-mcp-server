@@ -115,3 +115,17 @@ def _check_feature(feature, cuts=False):
         },
     }
 '''
+
+
+# FreeCAD numbers the axes and planes of each Body (`X_Axis001`), so their names only
+# work for the first one. Their role is the same in every Body.
+ORIGIN_CODE = '''
+def _origin(body, role):
+    """Return the axis, plane or point of the origin of a Body."""
+    for feature in body.Origin.OriginFeatures:
+        if role in (getattr(feature, "Role", None), feature.Name):
+            return feature
+    if role == "Point":
+        return body.Origin
+    raise ValueError(f"The origin of {body.Name!r} has no {role!r}")
+'''
