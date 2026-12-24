@@ -134,10 +134,14 @@ def register_execution_tools(
         """Get recent FreeCAD console output.
 
         Args:
-            lines: Maximum number of lines to return. Defaults to 100.
+            lines: Maximum number of lines to return (1-1000). Defaults to 100.
 
         Returns:
             List of console output lines, most recent last.
+
+        Raises:
+            ValueError: If the number of lines is out of range.
+            RuntimeError: If this FreeCAD session has no console history.
         """
         bridge = await get_bridge()
         return await bridge.get_console_output(lines)

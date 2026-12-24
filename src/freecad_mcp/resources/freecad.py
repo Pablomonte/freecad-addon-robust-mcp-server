@@ -22,6 +22,8 @@ Resource URIs:
 import json
 from typing import Any
 
+from freecad_mcp.bridge.console import ConsoleHistoryUnavailableError
+
 
 def register_resources(mcp: Any, get_bridge: Any) -> None:
     """Register FreeCAD resources with the Robust MCP Server.
@@ -276,9 +278,13 @@ def register_resources(mcp: Any, get_bridge: Any) -> None:
             JSON string containing:
                 - lines: List of console output lines
                 - count: Number of lines
+                - error: Reason, if this session has no console history
         """
         bridge = await get_bridge()
-        lines = await bridge.get_console_output(lines=100)
+        try:
+            lines = await bridge.get_console_output(lines=100)
+        except ConsoleHistoryUnavailableError as exc:
+            return json.dumps({"error": str(exc)}, indent=2)
         return json.dumps(
             {
                 "lines": lines,

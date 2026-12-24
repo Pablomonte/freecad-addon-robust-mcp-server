@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **`get_console_output` was always empty**: it now reads the Report view, and fails if the session has no console history, as without interface
 - **`inspect_object` failed with objects that point to others or have no shape**, such as booleans and Bodies
 - **Axes and planes of the second Body and later were not found**: revolutions, grooves, patterns, mirrors, datums and drafts only worked in the first Body
 - **`get_sketch_info` always gave 0 degrees of freedom**, so sketches without constraints looked fully constrained

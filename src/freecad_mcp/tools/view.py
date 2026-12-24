@@ -746,13 +746,17 @@ except Exception:
         """Get recent console output from FreeCAD.
 
         Args:
-            lines: Maximum number of lines to return. Defaults to 50.
+            lines: Maximum number of lines to return (1-1000). Defaults to 50.
 
         Returns:
             Dictionary with:
                 - messages: List of console messages
                 - warnings: List of warning messages
                 - errors: List of error messages
+
+        Raises:
+            ValueError: If the number of lines is out of range.
+            RuntimeError: If this FreeCAD session has no console history.
         """
         bridge = await get_bridge()
         console_lines = await bridge.get_console_output(lines)
@@ -772,7 +776,8 @@ except Exception:
 
         Returns:
             Dictionary with result:
-                - success: Whether recompute completed
+                - success: Whether every object could be computed
+                - invalid_objects: Names of the objects that could not
                 - touch_count: Number of objects that were recomputed
         """
         bridge = await get_bridge()
@@ -791,7 +796,12 @@ else:
 
     doc.recompute()
 
-    _result_ = {{"success": True, "touch_count": touch_count}}
+    invalid = [o.Name for o in doc.Objects if "Invalid" in o.State]
+    _result_ = {{
+        "success": not invalid,
+        "invalid_objects": invalid,
+        "touch_count": touch_count,
+    }}
 """
         result = await bridge.execute_python(code)
         if result.success and result.result:
