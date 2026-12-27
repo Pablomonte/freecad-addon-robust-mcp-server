@@ -10,6 +10,9 @@ may fail or create invalid geometry.
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freecad_mcp.fem import get_material
+from freecad_mcp.payloads import build_payload
+
 
 def register_validation_tools(
     mcp: Any,
@@ -463,163 +466,63 @@ else:
         doc_name: str | None = None,
         min_wall_thickness: float = 1.0,
         tessellation_deviation: float = 0.1,
+        printer_volume: list[float] | None = None,
+        material: str | None = None,
     ) -> dict[str, Any]:
         """Check if a FreeCAD object is suitable for 3D printing.
 
         This tool analyzes a solid shape for common 3D-printability issues:
         whether it is a closed, watertight manifold, the number of solids and
-        shells, mesh-based self-intersections and non-manifold geometry, and a
-        conservative wall-thickness estimate.
+        shells, mesh-based self-intersections and non-manifold geometry, the
+        thinnest wall and, if asked, whether it fits in the printer.
 
         Use this before exporting to STL/STEP to catch geometry that would fail
-        in slicing or printing workflows.
+        in slicing or printing workflows. It does not check overhangs.
 
         Args:
             object_name: Name of the object to analyze.
             doc_name: Document containing the object. Uses active document if None.
-            min_wall_thickness: Minimum wall thickness in mm (default 1.0).
+            min_wall_thickness: Minimum wall thickness in mm (default 1.0). Twice
+                the nozzle diameter is a common limit.
             tessellation_deviation: Tessellation tolerance for mesh analysis
                 (default 0.1).
+            printer_volume: Build volume [x, y, z] in mm, to check that the part
+                fits as it is oriented.
+            material: PLA, PETG, ABS, ALUMINIUM_6061_T6, STEEL_S235 or
+                STAINLESS_304, to estimate the mass.
 
         Returns:
             Dictionary containing:
-                - is_valid: True if the shape is valid and watertight
+                - is_valid: True if the shape is valid and watertight. Thin walls
+                  and size only give warnings.
                 - is_watertight: True if the shape is a single closed shell
                 - solids: Number of solids in the shape
                 - shells: Number of shells in the shape
                 - volume: Shape volume
                 - bounding_box: Bounding box dimensions
                 - mesh_stats: Mesh analysis statistics
-                - wall_thickness_estimate: Conservative wall thickness estimate
+                - wall_thickness_estimate: Thinnest wall found, measured through
+                  the material from points all over the surface
+                - thinnest_at: Point [x, y, z] of that wall
                 - min_wall_thickness: The threshold used
+                - fits_printer: Only with `printer_volume`
+                - solid_mass_g: Mass with 100% infill, only with `material`
                 - warnings: List of warnings
         """
+        if printer_volume is not None and (
+            len(printer_volume) != 3 or min(printer_volume) <= 0
+        ):
+            raise ValueError("printer_volume needs three positive sizes: [x, y, z]")
+        params = {
+            "doc_name": doc_name,
+            "object_name": object_name,
+            "min_wall_thickness": min_wall_thickness,
+            "tessellation_deviation": tessellation_deviation,
+            "printer_volume": printer_volume,
+            "density_kg_m3": get_material(material).density_kg_m3 if material else None,
+        }
         bridge = await get_bridge()
-
-        code = f"""
-import FreeCAD
-import Part
-
-doc_name = {doc_name!r}
-object_name = {object_name!r}
-min_wall_thickness = {min_wall_thickness!r}
-tessellation_deviation = {tessellation_deviation!r}
-
-if doc_name:
-    doc = FreeCAD.getDocument(doc_name)
-else:
-    doc = FreeCAD.ActiveDocument
-
-if doc is None:
-    _result_ = {{
-        "is_valid": False,
-        "is_watertight": False,
-        "solids": 0,
-        "shells": 0,
-        "volume": None,
-        "bounding_box": None,
-        "mesh_stats": None,
-        "wall_thickness_estimate": None,
-        "min_wall_thickness": min_wall_thickness,
-        "warnings": ["No active document found"]
-    }}
-else:
-    obj = doc.getObject(object_name)
-    if obj is None:
-        _result_ = {{
-            "is_valid": False,
-            "is_watertight": False,
-            "solids": 0,
-            "shells": 0,
-            "volume": None,
-            "bounding_box": None,
-            "mesh_stats": None,
-            "wall_thickness_estimate": None,
-            "min_wall_thickness": min_wall_thickness,
-            "warnings": ["Object '" + object_name + "' not found in document '" + doc.Name + "'"]
-        }}
-    elif not (hasattr(obj, 'Shape') and obj.Shape):
-        _result_ = {{
-            "is_valid": False,
-            "is_watertight": False,
-            "solids": 0,
-            "shells": 0,
-            "volume": None,
-            "bounding_box": None,
-            "mesh_stats": None,
-            "wall_thickness_estimate": None,
-            "min_wall_thickness": min_wall_thickness,
-            "warnings": ["Object '" + object_name + "' has no shape"]
-        }}
-    else:
-        shape = obj.Shape
-        valid = bool(shape.isValid())
-        solids = len(shape.Solids) if hasattr(shape, 'Solids') else (1 if valid else 0)
-        shells = len(shape.Shells) if hasattr(shape, 'Shells') else 0
-        is_watertight = valid
-        if hasattr(shape, 'isClosed'):
-            is_watertight = is_watertight and bool(shape.isClosed())
-        if hasattr(shape, 'Shells'):
-            is_watertight = is_watertight and len(shape.Shells) <= 1
-        volume = getattr(shape, 'Volume', None)
-        bb = shape.BoundBox
-        bounding_box = {{
-            "x_min": bb.XMin,
-            "y_min": bb.YMin,
-            "z_min": bb.ZMin,
-            "x_max": bb.XMax,
-            "y_max": bb.YMax,
-            "z_max": bb.ZMax,
-            "x_length": bb.XLength,
-            "y_length": bb.YLength,
-            "z_length": bb.ZLength,
-            "diagonal": bb.DiagonalLength
-        }}
-        wall_thickness_estimate = min(bb.XLength, bb.YLength, bb.ZLength)
-        warnings = []
-        if wall_thickness_estimate < min_wall_thickness:
-            warnings.append(
-                "Minimum dimension/wall thickness estimate (" + str(round(wall_thickness_estimate, 4)) + " mm) is below threshold of " + str(min_wall_thickness) + " mm"
-            )
-        mesh_stats = None
-        try:
-            import Mesh
-            try:
-                mesh = Mesh.Mesh(shape.tessellate(tessellation_deviation))
-            except Exception:
-                mesh = Mesh.Mesh(shape)
-            components = mesh.CountComponents if hasattr(mesh, 'CountComponents') else None
-            mesh_stats = {{
-                "triangles": mesh.CountFacets,
-                "edges": mesh.CountEdges,
-                "components": components,
-                "non_manifold": bool(mesh.hasNonManifolds()) if hasattr(mesh, 'hasNonManifolds') else None,
-                "self_intersections": bool(mesh.hasSelfIntersections()) if hasattr(mesh, 'hasSelfIntersections') else None,
-                "is_solid": bool(mesh.isSolid()) if hasattr(mesh, 'isSolid') else None
-            }}
-            if mesh_stats["is_solid"] is False:
-                is_watertight = False
-                warnings.append("Mesh is not solid (has holes or open boundaries)")
-            if mesh_stats["self_intersections"]:
-                warnings.append("Mesh has self-intersections")
-            if mesh_stats["non_manifold"]:
-                warnings.append("Mesh has non-manifold geometry")
-        except Exception as e:
-            warnings.append("Mesh analysis unavailable: " + str(e))
-        is_valid = valid and is_watertight
-        _result_ = {{
-            "is_valid": is_valid,
-            "is_watertight": is_watertight,
-            "solids": solids,
-            "shells": shells,
-            "volume": volume,
-            "bounding_box": bounding_box,
-            "mesh_stats": mesh_stats,
-            "wall_thickness_estimate": wall_thickness_estimate,
-            "min_wall_thickness": min_wall_thickness,
-            "warnings": warnings
-        }}
-"""
+        code = build_payload("printability", params)
         result = await bridge.execute_python(code)
         if result.success and result.result:
             return result.result
@@ -632,6 +535,7 @@ else:
             "bounding_box": None,
             "mesh_stats": None,
             "wall_thickness_estimate": None,
+            "thinnest_at": None,
             "min_wall_thickness": min_wall_thickness,
             "warnings": [result.error_traceback or "Printability check failed"],
         }

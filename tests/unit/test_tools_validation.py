@@ -649,6 +649,30 @@ class TestValidationTools:
         assert result["is_valid"] is False
         assert "not found" in result["warnings"][0]
 
+    @pytest.mark.asyncio
+    async def test_check_printability_sends_printer_and_density(
+        self, register_tools, mock_bridge
+    ):
+        """The payload gets the build volume and the density of the material."""
+        mock_bridge.execute_python = AsyncMock(
+            return_value=ExecutionResult(
+                success=False,
+                result=None,
+                stdout="",
+                stderr="",
+                execution_time_ms=1.0,
+                error_traceback="boom",
+            )
+        )
+        check = register_tools["check_printability"]
+        result = await check("Box", printer_volume=[220, 220, 250], material="PETG")
+        assert result["warnings"] == ["boom"]
+        code = mock_bridge.execute_python.call_args.args[0]
+        assert "[220, 220, 250]" in code
+        assert "1270" in code
+        with pytest.raises(ValueError, match="three positive sizes"):
+            await check("Box", printer_volume=[220, 0, 250])
+
     # ========== safe_execute tests ==========
 
     @pytest.mark.asyncio

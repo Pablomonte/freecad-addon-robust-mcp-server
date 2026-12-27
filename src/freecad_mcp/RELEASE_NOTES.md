@@ -9,6 +9,7 @@
 - **Assembly tools**: `export_verified_step`, `check_interferences`, `check_motion_clearance`, `get_parts_list`, `render_views` and `export_html_viewer`
 - **Fabrication tools**: `create_cut_dxf`, `export_face_dxf`, `inspect_dxf`, `preview_dxf`, `calculate_flat_pattern` and `create_drill_template`
 - **Structural analysis**: `run_static_analysis` (stress, deflection and safety factor), `run_modal_analysis` (natural frequencies) and `list_faces`. The analyses need Gmsh and CalculiX, in the PATH or in `FREECAD_GMSH_PATH` and `FREECAD_CCX_PATH`
+- **`printer_volume` and `material` in `check_printability`**: whether the part fits in the printer, and its mass
 - **`freecad_mcp.fabrication`**: Python library for drawing sheets, cutting DXF and templates. Drawings need the new `fabrication` extra
 - **`freecad-bridge` command**: open FreeCAD with the bridge and run scripts in it from a terminal
 - **Skills** for AI agents in `skills/`: `freecad-fabrication` and `qet` (electrical diagrams, in Spanish)
@@ -18,6 +19,7 @@
 
 ### Fixed
 
+- **`check_printability` did not see thin walls**: it compared the smallest side of the part, so a box with walls of 0.3 mm passed. It now measures through the material, and says where
 - **Dependencies**: updated the packages with known vulnerabilities. `mcp` 2.2 or later is required
 - **`create_datum_line` always left an invalid line**, because FreeCAD does not implement the attachment mode that it used
 - **`draft_shapestring_to_sketch` lost the trimmed curves and holes of letters**, so the text could not be extruded. It now keeps the outlines and the chosen plane, or fails with the reason. `draft_shapestring` returns the internal name, which other tools accept

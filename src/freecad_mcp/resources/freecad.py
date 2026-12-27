@@ -1667,6 +1667,16 @@ Check with: sketch.DoF is the number of degrees of freedom (0 = fully constraine
                             "key_params": ["doc_name"],
                         },
                         {
+                            "name": "check_printability",
+                            "description": "Closed solid, thinnest wall, fit in the printer and mass",
+                            "key_params": [
+                                "object_name",
+                                "min_wall_thickness",
+                                "printer_volume",
+                                "material",
+                            ],
+                        },
+                        {
                             "name": "safe_execute",
                             "description": "Execute Python code with automatic rollback on failure",
                             "key_params": ["code", "doc_name"],

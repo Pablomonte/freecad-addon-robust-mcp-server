@@ -1,7 +1,8 @@
-"""End-to-end test of structural analysis in a real FreeCAD.
+"""End-to-end test of structural analysis and printability in a real FreeCAD.
 
 The parts have answers known from formulas: a cantilever bar, inside a group
-that is moved and turned, a block under pressure and a tube.
+that is moved and turned, a block under pressure and a tube. The box with thin
+walls used to pass the printability check.
 
 Set ``FREECAD_CMD`` if FreeCAD is not in the PATH. Gmsh and CalculiX are needed.
 """
@@ -46,6 +47,8 @@ def add(name, shape):
 group.addObject(add("bar", Part.makeBox(150, 20, 8)))     # along global Y
 add("block", Part.makeBox(20, 20, 20))
 add("tube", Part.makeCylinder(20, 80).cut(Part.makeCylinder(10, 80)))
+add("shell", Part.makeBox(100, 60, 30).cut(Part.makeBox(99.4, 59.4, 29.7, V(.3, .3, .3))))
+add("near_edge", Part.makeBox(40, 40, 10).cut(Part.makeCylinder(3, 10, V(3.5, 20, 0))))
 add("pair", Part.makeCompound([Part.makeBox(1, 1, 1), Part.makeBox(1, 1, 1, V(5, 0, 0))]))
 _result_ = True
 """
@@ -233,3 +236,26 @@ async def test_rejects_what_it_cannot_analyze(tools):
         await tools["run_modal_analysis"]("pair", ["Face1"])
     with pytest.raises(ValueError, match="Face1 to Face6"):
         await tools["run_modal_analysis"]("block", ["Face9"])
+
+
+async def test_printability_measures_real_walls(tools):
+    check = tools["check_printability"]
+    shell = await check("shell")
+    assert shell["wall_thickness_estimate"] == pytest.approx(0.3, abs=0.01)
+    assert any("below threshold" in w for w in shell["warnings"])
+
+    edge = await check("near_edge")
+    assert edge["wall_thickness_estimate"] == pytest.approx(0.5, abs=0.15)
+    assert edge["thinnest_at"][0] < 1
+
+    block = await check(
+        "block", min_wall_thickness=20, printer_volume=[300, 300, 300], material="PLA"
+    )
+    assert block["is_valid"]
+    assert block["warnings"] == []
+    assert block["fits_printer"]
+    assert block["solid_mass_g"] == pytest.approx(9.92)
+
+    bar = await check("bar", printer_volume=[100, 100, 200])
+    assert not bar["fits_printer"]
+    assert "another side" in bar["warnings"][-1]
