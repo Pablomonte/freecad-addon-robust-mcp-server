@@ -17,11 +17,13 @@ Tools are organized by category:
 - jobs: Background jobs for work that outlasts a request
 - assembly: Checks and outputs for assemblies (STEP, interferences, renders)
 - fabrication: Cutting DXF, flat patterns and drilling templates
+- analysis: Stress, deflection and natural frequencies (Gmsh and CalculiX)
 """
 
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from freecad_mcp.tools.analysis import register_analysis_tools
 from freecad_mcp.tools.assembly import register_assembly_tools
 from freecad_mcp.tools.documents import register_document_tools
 from freecad_mcp.tools.draft import register_draft_tools
@@ -40,6 +42,7 @@ from freecad_mcp.tools.view import register_view_tools
 
 __all__ = [
     "register_all_tools",
+    "register_analysis_tools",
     "register_assembly_tools",
     "register_document_tools",
     "register_draft_tools",
@@ -99,3 +102,4 @@ def register_all_tools(
     )
     register_assembly_tools(mcp, get_bridge_func)
     register_fabrication_tools(mcp, get_bridge_func)
+    register_analysis_tools(mcp, get_bridge_func)

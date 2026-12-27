@@ -24,7 +24,8 @@ The FreeCAD Robust MCP Server exposes tools organized into the following categor
 | **Total**                       |                                  | **85**     |
 
 Jobs, assembly and fabrication tools are described in the
-[fabrication guide](guide/fabrication.md).
+[fabrication guide](guide/fabrication.md), and the structural analysis tools in the
+[analysis guide](guide/analysis.md).
 
 ---
 

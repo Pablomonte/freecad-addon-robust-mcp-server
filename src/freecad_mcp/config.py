@@ -41,6 +41,8 @@ class ServerConfig(BaseSettings):
         xmlrpc_port: Port for XML-RPC connection (default 9875, neka-nat compatible).
         timeout_ms: Default execution timeout in milliseconds.
         max_output_size: Maximum output size in bytes.
+        gmsh_path: Path to Gmsh, for structural analysis.
+        ccx_path: Path to CalculiX, for structural analysis.
         transport: MCP transport type.
         http_host: Bind address for HTTP transport.
         http_port: Port for HTTP transport.
@@ -89,6 +91,16 @@ class ServerConfig(BaseSettings):
         int,
         Field(ge=1000, description="Maximum output size in bytes"),
     ] = 1_000_000
+
+    # Programs for structural analysis. Searched in PATH if None.
+    gmsh_path: Annotated[
+        Path | None,
+        Field(description="Path to the Gmsh executable"),
+    ] = None
+    ccx_path: Annotated[
+        Path | None,
+        Field(description="Path to the CalculiX (ccx) executable"),
+    ] = None
 
     # Workspace sandboxing. If set, open/import/save/export paths must resolve
     # to a location inside this directory. Symlinks are resolved before the

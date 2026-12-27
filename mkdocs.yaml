@@ -130,6 +130,7 @@ nav:
       - MCP Macro Tools: guide/macros.md
       - Tools Overview: guide/tools.md
       - Fabrication: guide/fabrication.md
+      - Structural Analysis: guide/analysis.md
       - MCP Resources: guide/resources.md
       - Detailed User Guide: USER_GUIDE.md
       - Tools Reference: MCP_TOOLS_REFERENCE.md

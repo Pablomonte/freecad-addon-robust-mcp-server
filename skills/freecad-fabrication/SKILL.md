@@ -18,6 +18,7 @@ Through the Robust MCP Server, or from a shell with `freecad-bridge` (`launch`, 
 | Do pieces overlap?                               | `check_interferences`                                         |
 | Does it hit something while it moves?            | `check_motion_clearance`                                      |
 | Do the quantities match the bill of materials?   | `get_parts_list`                                              |
+| Does it hold the load? Does it vibrate?          | `list_faces`, `run_static_analysis`, `run_modal_analysis`     |
 | Figures for a document                           | `render_views`                                                |
 | A 3D view in a web page                          | `export_html_viewer`                                          |
 | Cut, drill, fold                                 | `create_cut_dxf`, `export_face_dxf`, `calculate_flat_pattern` |

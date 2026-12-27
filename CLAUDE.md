@@ -2084,6 +2084,16 @@ Their code is in `src/freecad_mcp/payloads/`, files that run inside FreeCAD. `bu
 
 See `docs/guide/fabrication.md`, and `skills/freecad-fabrication/` for the working order and the pitfalls.
 
+### Analysis Tools
+
+| Tool                  | Description                                                    |
+| --------------------- | -------------------------------------------------------------- |
+| `list_faces`          | Faces with position, normal and diameter, to choose among them |
+| `run_static_analysis` | Stress, deflection and safety factor under load                |
+| `run_modal_analysis`  | Natural frequencies of a part held by some faces               |
+
+Their code is in `src/freecad_mcp/fem/`, plain Python that runs Gmsh and CalculiX as separate processes on the machine of the MCP server. FreeCAD only sends the shape as BREP, whose face order Gmsh keeps; each run compares the faces used with the model. Units: mm, N, MPa, t. See `docs/guide/analysis.md`.
+
 ### Macro Tools
 
 | Tool                         | Description                     |

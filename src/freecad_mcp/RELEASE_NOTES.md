@@ -8,6 +8,7 @@
 - **Background jobs**: `get_job_status`, `wait_for_job`, `list_jobs` and, with unsafe tools enabled, `start_python_job`. They need the matching version of the Robust MCP Bridge
 - **Assembly tools**: `export_verified_step`, `check_interferences`, `check_motion_clearance`, `get_parts_list`, `render_views` and `export_html_viewer`
 - **Fabrication tools**: `create_cut_dxf`, `export_face_dxf`, `inspect_dxf`, `preview_dxf`, `calculate_flat_pattern` and `create_drill_template`
+- **Structural analysis**: `run_static_analysis` (stress, deflection and safety factor), `run_modal_analysis` (natural frequencies) and `list_faces`. The analyses need Gmsh and CalculiX, in the PATH or in `FREECAD_GMSH_PATH` and `FREECAD_CCX_PATH`
 - **`freecad_mcp.fabrication`**: Python library for drawing sheets, cutting DXF and templates. Drawings need the new `fabrication` extra
 - **`freecad-bridge` command**: open FreeCAD with the bridge and run scripts in it from a terminal
 - **Skills** for AI agents in `skills/`: `freecad-fabrication` and `qet` (electrical diagrams, in Spanish)

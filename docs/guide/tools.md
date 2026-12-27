@@ -1,6 +1,6 @@
 # Tools Reference
 
-The FreeCAD Robust MCP Server provides 164 tools by default and 173 with the
+The FreeCAD Robust MCP Server provides 167 tools by default and 176 with the
 unsafe tool set explicitly enabled. This page provides a quick reference
 organized by category.
 
@@ -37,6 +37,7 @@ For detailed documentation including parameters and examples, see [MCP Tools Ref
 | [Jobs](#job-tools)                              | 4     | Work that takes minutes              |
 | [Assembly](#assembly-tools)                     | 6     | Checks, verified STEP, figures       |
 | [Fabrication](#fabrication-tools)               | 6     | Cutting DXF, templates, sheet metal  |
+| [Analysis](#analysis-tools)                     | 3     | Stress, deflection and vibration     |
 | [Macros](#macro-tools)                          | 6     | Macro management                     |
 | [Utility](#utility-tools)                       | 7     | Undo/redo, parts library             |
 
@@ -451,6 +452,18 @@ They only read the document. All accept `background=true`. See the [fabrication 
 | `preview_dxf`            | Draw a DXF as an image                                            |
 | `calculate_flat_pattern` | What to cut and where to fold a sheet metal profile               |
 | `create_drill_template`  | 1:1 paper template to mark holes, also on A4 pages                |
+
+---
+
+## Analysis Tools
+
+They only read the document. Both analyses need Gmsh and CalculiX on the machine of the MCP server. See the [analysis guide](analysis.md).
+
+| Tool                  | Description                                                    |
+| --------------------- | -------------------------------------------------------------- |
+| `list_faces`          | Faces with position, normal and diameter, to choose among them |
+| `run_static_analysis` | Stress, deflection and safety factor under load                |
+| `run_modal_analysis`  | Natural frequencies of a part held by some faces               |
 
 ---
 

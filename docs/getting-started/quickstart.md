@@ -107,7 +107,7 @@ Try these example prompts with your AI assistant:
 
 ## Step 4: Explore Available Tools
 
-The MCP server provides 164 tools by default, organized into categories.
+The MCP server provides 167 tools by default, organized into categories.
 
 | Category   | Examples                                             |
 | ---------- | ---------------------------------------------------- |

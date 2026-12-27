@@ -1571,6 +1571,33 @@ Check with: sketch.DoF is the number of degrees of freedom (0 = fully constraine
                         },
                     ],
                 },
+                "analysis": {
+                    "description": "Strength and vibration of one part, with Gmsh and CalculiX; read-only",
+                    "tools": [
+                        {
+                            "name": "list_faces",
+                            "description": "Faces with position, normal and diameter, to choose among them",
+                            "key_params": ["object_name"],
+                        },
+                        {
+                            "name": "run_static_analysis",
+                            "description": "Stress, deflection and safety factor under load",
+                            "key_params": [
+                                "object_name",
+                                "fixed_faces",
+                                "loads",
+                                "material",
+                                "print_direction",
+                                "element_size_mm",
+                            ],
+                        },
+                        {
+                            "name": "run_modal_analysis",
+                            "description": "Natural frequencies of a part held by some faces",
+                            "key_params": ["object_name", "fixed_faces", "modes"],
+                        },
+                    ],
+                },
                 "macros": {
                     "description": "Macro management",
                     "tools": [

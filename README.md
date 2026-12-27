@@ -56,6 +56,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
       - [Undo/Redo (3 tools)](#undoredo-3-tools)
       - [Export/Import (7 tools)](#exportimport-7-tools)
       - [Jobs, Assembly & Fabrication (16 tools)](#jobs-assembly--fabrication-16-tools)
+      - [Structural Analysis (3 tools)](#structural-analysis-3-tools)
       - [Macro Management (6 unsafe, opt-in tools)](#macro-management-6-unsafe-opt-in-tools)
       - [Parts Library (2 tools)](#parts-library-2-tools)
   - [For Developers](#for-developers)
@@ -85,7 +86,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 
 ## Features
 
-- **164 tools by default**: Comprehensive CAD operations including primitives, PartDesign, booleans, and export
+- **167 tools by default**: Comprehensive CAD operations including primitives, PartDesign, booleans, and export
 - **From model to workshop**: Interference and motion checks, verified STEP, cutting DXF, drilling templates and manual figures
 - **Background jobs**: Work that takes minutes does not time out
 - **`freecad-bridge` command**: Run scripts in a FreeCAD session from a terminal
@@ -174,6 +175,8 @@ just docker::build-multi  # Build multi-arch (amd64 + arm64)
 | `FREECAD_HTTP_HOST`           | HTTP transport bind address                          | `127.0.0.1` |
 | `FREECAD_HTTP_PORT`           | HTTP transport port                                  | `8000`      |
 | `FREECAD_TIMEOUT_MS`          | Execution timeout in ms                              | `30000`     |
+| `FREECAD_GMSH_PATH`           | Gmsh executable, for structural analysis             | Search PATH |
+| `FREECAD_CCX_PATH`            | CalculiX executable, for structural analysis         | Search PATH |
 | `FREECAD_ENABLE_UNSAFE_TOOLS` | Expose arbitrary Python and macro tools              | `false`     |
 
 #### Security boundary
@@ -186,7 +189,7 @@ They are not sandboxed. Enable them only in an isolated, trusted environment:
 FREECAD_ENABLE_UNSAFE_TOOLS=true freecad-mcp
 ```
 
-This expands the registry from 164 to 173 tools. Loopback binding reduces network
+This expands the registry from 167 to 176 tools. Loopback binding reduces network
 exposure, but it is not an authentication boundary against other local processes.
 Binding HTTP to a non-loopback address is an explicit deployment decision and
 requires an authentication/reverse-proxy boundary.
@@ -371,7 +374,7 @@ FREECAD_MODE=embedded freecad-mcp
 
 ### Available Tools
 
-The Robust MCP Server provides **164 tools by default**, or 173 when unsafe tools
+The Robust MCP Server provides **167 tools by default**, or 176 when unsafe tools
 are explicitly enabled. Tools marked with **GUI** require FreeCAD to be running
 in GUI mode; they will return an error in headless mode.
 
@@ -515,6 +518,16 @@ See the [fabrication guide](docs/guide/fabrication.md).
 | `preview_dxf`            | Draw a DXF as an image                                             | No FreeCAD |
 | `calculate_flat_pattern` | What to cut and where to fold a sheet metal profile                | No FreeCAD |
 | `create_drill_template`  | 1:1 paper template to mark holes, also on A4 pages                 | No FreeCAD |
+
+#### Structural Analysis (3 tools)
+
+Both analyses need Gmsh and CalculiX. See the [analysis guide](docs/guide/analysis.md).
+
+| Tool                  | Description                                                    | Mode |
+| --------------------- | -------------------------------------------------------------- | ---- |
+| `list_faces`          | Faces with position, normal and diameter, to choose among them | All  |
+| `run_static_analysis` | Stress, deflection and safety factor under load                | All  |
+| `run_modal_analysis`  | Natural frequencies of a part held by some faces               | All  |
 
 #### Macro Management (6 unsafe, opt-in tools)
 

@@ -807,6 +807,37 @@ Use the `{info["tool"]}` tool with parameters:
 
     @mcp.prompt()
     @_conditional_sanitize
+    async def strength_guide() -> str:
+        """Guide for checking that a part holds its load.
+
+        Returns:
+            Order of work and how to read the results.
+        """
+        return """# Does the Part Hold?
+
+## Order
+1. Ask what the user did not say: load in newtons, how it is held, material, and print direction if printed
+2. `list_faces`: find the faces that are held and the ones that take the load
+3. `run_static_analysis`, and `run_modal_analysis` if a motor or fan is near
+4. Repeat with half the `element_size_mm`: the result counts if the stress barely changes
+5. Change the part, call `list_faces` again (names change) and repeat until the safety factor is enough
+
+## Reading the Result
+- `safety_factor`: 2 is usual for a known, steady load; more for impacts, people or an uncertain load
+- Read `warnings` first
+- `max_at_support` true: a rigid clamp exaggerates it; look at `max_von_mises_away_from_supports_mpa`
+- A stress that keeps growing with smaller elements is a sharp inner corner: add a fillet
+- Too much deflection: thickness counts most, it is cubed in bending
+
+## Limits to Tell the User
+- One solid, linear: no contact, bolts, buckling, fatigue nor creep. PLA under constant load creeps
+- Printed parts count as solid: with partial infill they are weaker
+- Material values are typical, not those of the supplier
+- It does not replace a test when a failure may hurt someone
+"""
+
+    @mcp.prompt()
+    @_conditional_sanitize
     async def import_guide(source_format: str = "STEP") -> str:
         """Guide for importing models into FreeCAD.
 
