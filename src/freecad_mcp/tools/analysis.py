@@ -305,7 +305,10 @@ def register_analysis_tools(mcp: Any, get_bridge: Callable[[], Awaitable[Any]]) 
         model = await read_model(object_name, doc_name, with_brep=True)
         count = len(model["faces"])
         fixed_numbers = [_face_number(f, count) for f in fixed_faces]
-        loaded = [[_face_number(f, count) for f in load["faces"]] for load in loads]
+        # A face named twice in a load takes its pressure once
+        loaded = [
+            sorted({_face_number(f, count) for f in load["faces"]}) for load in loads
+        ]
         if both := set(fixed_numbers) & {n for faces in loaded for n in faces}:
             raise ValueError(
                 f"Fixed and loaded at once: {', '.join(f'Face{n}' for n in both)}"

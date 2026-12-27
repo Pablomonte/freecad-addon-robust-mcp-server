@@ -375,6 +375,13 @@ class TestTools:
         assert report["output_dir"] == str(tmp_path / "new")
         assert report["mass_g"] == pytest.approx(8 / 6 * 1.24e-3)
 
+    async def test_repeated_face_counts_once(self, tools, monkeypatch):
+        self.solve_with(monkeypatch, 1, (-2, 0, 0))
+        report = await tools["run_static_analysis"](
+            "part", ["Face1"], [{"faces": ["Face2", "Face2"], "pressure_mpa": 1}]
+        )
+        assert report["applied_force_n"] == [2, 0, 0]
+
     async def test_static_warnings(self, tools, monkeypatch):
         self.solve_with(monkeypatch, 100, (0, 0, 0), moved=2)
         report = await tools["run_static_analysis"](
