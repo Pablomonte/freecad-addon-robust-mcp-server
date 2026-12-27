@@ -5,7 +5,7 @@ Las definiciones de elementos se embeben en la colección del proyecto («embed:
 """
 
 import uuid
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405 - solo archivos locales de elementos
 from pathlib import Path
 
 NS = uuid.UUID("6f1c2a52-6a43-4f4e-9d0b-0c3e3b1a0e11")  # uuid estables entre corridas
@@ -85,7 +85,7 @@ class Definicion:
 
     @classmethod
     def desde_archivo(cls, ruta_coleccion, archivo):
-        raiz = ET.parse(archivo).getroot()
+        raiz = ET.parse(archivo).getroot()  # nosec B314 - colección local del usuario
         if raiz.tag != "definition":
             raise ValueError(f"{archivo}: no es una definición de elemento")
         return cls(ruta_coleccion, raiz)
@@ -312,7 +312,7 @@ class Folio:
                 segs.append(["horizontal", x1 - x0])
             elif abs(y0 - y1) > 0.01:
                 segs.append(["vertical", y1 - y0])
-        juntos = []
+        juntos: list = []
         for s in segs:  # tramos seguidos en la misma dirección y sentido se unen
             if juntos and juntos[-1][0] == s[0] and juntos[-1][1] * s[1] > 0:
                 juntos[-1][1] += s[1]

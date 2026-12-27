@@ -124,10 +124,12 @@ class TestBridgeJobs:
         plugin.start_job("b")
         started = []
         original = plugin._request_queue.get_nowait
-        plugin._request_queue.get_nowait = lambda: (
-            started.append(len(seen)),
-            original(),
-        )[1]
+
+        def get_nowait():
+            started.append(len(seen))
+            return original()
+
+        plugin._request_queue.get_nowait = get_nowait
         plugin._process_queue()
         assert seen == ["a", "b"]
         assert started == [0, 1]
@@ -230,7 +232,9 @@ class TestPayloads:
         code = build_payload(name, {"text": 'it\'s "quoted" \\ {x}\n'})
         tree = ast.parse(code)
         imported = {
-            node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+            node.module or ""
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
         }
         assert not any(m.startswith("freecad_mcp") for m in imported)
         assert "_result_ = main(" in code.splitlines()[-1]
@@ -245,7 +249,7 @@ class TestJobTools:
             script_path=str(script), variables={"A": 1}
         )
         assert job == {"job_id": "abc", "state": "queued", "label": "go.py"}
-        out = []
+        out: list[tuple[int, str]] = []
         exec(bridge.start_job.call_args.args[0], {"out": out})  # noqa: S102
         assert out == [(1, str(script))]
 

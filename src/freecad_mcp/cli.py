@@ -17,7 +17,7 @@ import json
 import os
 import shutil
 import signal
-import subprocess
+import subprocess  # nosec B404
 import sys
 import time
 from pathlib import Path
@@ -170,7 +170,7 @@ async def launch(_args: argparse.Namespace) -> int:
         print("The bridge was already running")
         return 0
     command = [find_freecad(), str(find_startup_script())]
-    process = subprocess.Popen(  # noqa: S603, ASYNC220 - detached on purpose
+    process = subprocess.Popen(  # noqa: S603, ASYNC220  # nosec B603 - detached on purpose
         command,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -219,7 +219,7 @@ def _is_ours(group: int) -> bool:
 
     The system reuses process numbers: check the command, not only the number.
     """
-    listing = subprocess.run(
+    listing = subprocess.run(  # nosec B603 B607
         ["ps", "-eo", "pgid=,stat=,args="],  # noqa: S607 - POSIX only
         capture_output=True,
         text=True,

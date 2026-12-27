@@ -23,6 +23,8 @@ Configure the FreeCAD Robust MCP Server using environment variables and MCP clie
 | `FREECAD_BRIDGE_TOKEN_FILE`   | File path containing the bridge token                              | `~/.config/freecad-mcp/bridge-token` |
 | `FREECAD_MCP_TESTING`         | Print instance IDs to stderr for test automation                   | `false`                              |
 
+<!-- markdownlint-disable MD046 -- the code belongs to the admonition -->
+
 !!! warning "Unsafe tools are disabled by default"
     `execute_python`, `safe_execute`, and the six macro tools can execute or
     persist arbitrary code on the FreeCAD host. They are not sandboxed. Enable
@@ -37,6 +39,8 @@ Configure the FreeCAD Robust MCP Server using environment variables and MCP clie
 
     Do not set `FREECAD_HTTP_HOST=0.0.0.0` without an authenticated reverse
     proxy or equivalent trusted network boundary.
+
+<!-- markdownlint-enable MD046 -->
 
 ---
 

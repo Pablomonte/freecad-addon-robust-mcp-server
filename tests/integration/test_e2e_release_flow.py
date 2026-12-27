@@ -129,6 +129,7 @@ def bridge_proxy() -> Any:
         Path.home() / ".config" / "freecad-mcp" / "e2e-test-token"
     )
 
+    assert freecad_cmd is not None  # skipped above otherwise
     process = subprocess.Popen(  # noqa: S603
         [freecad_cmd, str(script_path)],
         cwd=str(project_root),

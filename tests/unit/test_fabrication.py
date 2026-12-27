@@ -125,7 +125,9 @@ class TestCutDxf:
         second.rectangle(10, 10, (-300, 0))
         write_cut_dxf(tmp_path / "a.dxf", [panel, second], dimensions=False, gap=60)
         cuts = [e for e in read_dxf(tmp_path / "a.dxf")[0] if e.layer == "CUT"]
-        assert bounding_box(cuts[4:])[0] == pytest.approx(560)
+        box = bounding_box(cuts[4:])
+        assert box is not None
+        assert box[0] == pytest.approx(560)
 
     def test_open_contour_is_rejected(self):
         with pytest.raises(ValueError, match="open at"):

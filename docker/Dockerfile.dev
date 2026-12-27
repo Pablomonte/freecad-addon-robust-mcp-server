@@ -18,6 +18,8 @@
 # Open in browser:
 #   http://localhost:6080/vnc.html
 
+# Built locally with the command above, so there is no version to pin
+# hadolint ignore=DL3007
 FROM freecad-gui-test:latest
 
 # Avoid interactive prompts during package installation
@@ -48,14 +50,7 @@ RUN /root/.local/share/mise/shims/uv venv /opt/mcp-venv && \
 
 # Wrapper so `docker exec -i freecad-mcp-dev freecad-mcp` works out of the box.
 # It runs the module from the mounted repo with the pre-installed venv.
-COPY <<'EOF' /usr/local/bin/freecad-mcp
-#!/bin/bash
-set -euo pipefail
-export PATH="/opt/mcp-venv/bin:/root/.local/share/mise/shims:/root/.local/bin:$PATH"
-export PYTHONPATH="/workspace/src:${PYTHONPATH:-}"
-cd /workspace
-exec python -m freecad_mcp.server "$@"
-EOF
+COPY docker/freecad-mcp-dev.sh /usr/local/bin/freecad-mcp
 RUN chmod +x /usr/local/bin/freecad-mcp
 
 # Entrypoint starts Xvfb, openbox, x11vnc, websockify and FreeCAD+bridge.

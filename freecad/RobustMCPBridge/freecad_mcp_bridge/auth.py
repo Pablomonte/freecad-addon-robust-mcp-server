@@ -13,8 +13,8 @@ import secrets
 from pathlib import Path
 from typing import Any
 
-TOKEN_ENV_VAR = "FREECAD_BRIDGE_TOKEN"  # noqa: S105
-TOKEN_FILE_ENV_VAR = "FREECAD_BRIDGE_TOKEN_FILE"  # noqa: S105
+TOKEN_ENV_VAR = "FREECAD_BRIDGE_TOKEN"  # noqa: S105  # nosec B105
+TOKEN_FILE_ENV_VAR = "FREECAD_BRIDGE_TOKEN_FILE"  # noqa: S105  # nosec B105
 DEFAULT_TOKEN_PATH = Path.home() / ".config" / "freecad-mcp" / "bridge-token"
 
 

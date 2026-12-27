@@ -146,6 +146,7 @@ def freecad_gui_bridge() -> Any:
     env["FREECAD_XMLRPC_PORT"] = str(XMLRPC_PORT)
     env["FREECAD_SOCKET_PORT"] = str(SOCKET_PORT)
 
+    assert freecad_cmd is not None  # skipped above otherwise
     process = subprocess.Popen(  # noqa: S603
         [freecad_cmd, str(script_path)],
         cwd=str(project_root),

@@ -366,12 +366,12 @@ used for embossing, engraving, or standalone 3D text objects.
 
 Tools for checking object and document health, with automatic recovery.
 
-| Tool                | Description                                       |
-| ------------------- | ------------------------------------------------- |
-| `validate_object`   | Check shape validity, error states, recompute     |
-| `validate_document` | Check all objects in document, return summary     |
-| `undo_if_invalid`   | Validate and auto-undo if invalid objects exist   |
-| `safe_execute` (opt-in) | Execute code with validation and auto-rollback |
+| Tool                    | Description                                     |
+| ----------------------- | ----------------------------------------------- |
+| `validate_object`       | Check shape validity, error states, recompute   |
+| `validate_document`     | Check all objects in document, return summary   |
+| `undo_if_invalid`       | Validate and auto-undo if invalid objects exist |
+| `safe_execute` (opt-in) | Execute code with validation and auto-rollback  |
 
 !!! tip "Recovery Pattern"
     Use `undo_if_invalid` after complex operations to automatically recover from failures.

@@ -15,6 +15,7 @@ Contenido: 1. Estructura · 2. Definiciones · 3. Instancias · 4. Conductores �
   <collection><category name="import"><names/> ... <element name="x.elmt"><definition>…</definition></element>
 </project>
 ```
+
 - No hace falta la declaración `<?xml ?>`; QET la omite.
 - `date`: `yyyyMMdd`, `null` (vacío) o `now`.
 - Zona útil del folio: x de 20 a 20 + cols·colsize, y de 20 a 20 + rows·rowsize (el encabezado de filas y columnas mide 20). El rótulo va debajo.
@@ -45,6 +46,7 @@ Contenido: 1. Estructura · 2. Definiciones · 3. Instancias · 4. Conductores �
   <texts_groups/>
 </element>
 ```
+
 - (x, y) de la instancia = hotspot en la escena.
 - `orientation`: 0 = 0°, 1 = 90° horario, 2 = 180°, 3 = 270°. Punto rotado: o = 1 → (x, y) ↦ (−y, x).
 - **Cada terminal de la definición debe figurar en `<terminals>`** con x, y = punta **corrida 4 px hacia el elemento** (n: y+4, s: y−4, e: x−4, w: x+4) y la orientación **sin rotar** (n=0, e=1, s=2, w=3). Si no coinciden, QET descarta el elemento. `id`: entero único en el folio.
@@ -62,6 +64,7 @@ Contenido: 1. Estructura · 2. Definiciones · 3. Instancias · 4. Conductores �
   <sequentialNumbers/>
 </conductor>
 ```
+
 - Se puede referenciar por id entero (`terminal1/terminal2`) o por uuid (`element1` + `terminal1` = uuid del terminal en la definición); los dos formatos se mezclan sin problema.
 - Recorrido: tramos desde la punta del terminal1; la suma de largos debe dar la punta del terminal2 (tolerancia 1 px) y **tiene que haber al menos 2 tramos** (una recta se parte en dos). Si no cierra, QET ignora los tramos y traza solo.
 - Color de línea: `color`. PE verde y amarillo: `color="#1a9c3a" bicolor="true" color2="#f2d200" dash-size="4"`.

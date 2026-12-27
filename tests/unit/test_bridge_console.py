@@ -86,12 +86,12 @@ def test_gui_lookup_failure_falls_back_to_getlog(monkeypatch, where):
     def fail(*_args):
         raise RuntimeError("Qt object was deleted")
 
+    def window():
+        return SimpleNamespace(findChild=fail)
+
     gui = ModuleType("FreeCADGui")
     monkeypatch.setattr(
-        gui,
-        "getMainWindow",
-        fail if where == "window" else lambda: SimpleNamespace(findChild=fail),
-        raising=False,
+        gui, "getMainWindow", fail if where == "window" else window, raising=False
     )
     pyside = ModuleType("PySide")
     monkeypatch.setattr(

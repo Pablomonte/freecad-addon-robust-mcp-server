@@ -9,9 +9,10 @@ import io
 import sys
 import unittest
 
-if FOLDER not in sys.path:  # noqa: F821
-    sys.path.insert(0, FOLDER)  # noqa: F821
-module = importlib.reload(importlib.import_module(MODULE))  # noqa: F821
+options = globals()  # the caller defines the variables
+if options["FOLDER"] not in sys.path:
+    sys.path.insert(0, options["FOLDER"])
+module = importlib.reload(importlib.import_module(options["MODULE"]))
 report = io.StringIO()
 suite = unittest.defaultTestLoader.loadTestsFromModule(module)
 outcome = unittest.TextTestRunner(stream=report, verbosity=2).run(suite)

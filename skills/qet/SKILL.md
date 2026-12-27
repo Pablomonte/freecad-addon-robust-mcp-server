@@ -16,11 +16,13 @@ description: Generar, revisar y exportar esquemas eléctricos de QElectroTech (.
 1. Copiar a una carpeta del proyecto los símbolos oficiales que se usen (`elementos/`) y generar los bloques propios con `Bloque`. Revisar cuántos terminales tiene cada símbolo: los de instalación domiciliaria (`11_singlepole`) son unifilares.
 2. Escribir el generador: posiciones en una grilla de 10 px, terminales en la grilla, conductores con `via=[(x, y), …]` ortogonales. Correr `verificar()` y abortar si hay errores.
 3. Ver el resultado:
+
    ```bash
    export QET_TMP=<scratchpad>/qetx
    S=~/.claude/skills/qet/scripts/qet_xvfb.sh
    $S abrir esquema.qet && $S foto vista.png 1392:900:258:150   # recorte del área del folio
    ```
+
    Para revisar detalles, exportar un PNG grande en lugar de ampliar la captura. Corregir posiciones y repetir.
 4. Exportar: `$S exportar svg`, `$S exportar png X,Y ANCHO` (X,Y del campo de tamaño, medido en una foto del diálogo abierto con `$S tecla ctrl+shift+x`; cerrarlo con `$S tecla Escape` antes de exportar) y renombrar si hace falta. PDF: `$S svg2pdf folio.svg folio.pdf A3`.
 5. `$S cerrar` siempre al final (y antes de volver a abrir).

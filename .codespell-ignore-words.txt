@@ -62,3 +62,7 @@ eventfd
 
 # Environment variables
 QT_QPA_PLATFORM
+
+# Spanish words (HARDENING_SPIKE.md and the labels of the drawings)
+fase
+cant

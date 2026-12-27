@@ -12,10 +12,10 @@ import FreeCAD
 
 for name in list(FreeCAD.listDocuments()):  # openDocument would return these
     FreeCAD.closeDocument(name)
-if FOLDER not in sys.path:  # noqa: F821
-    sys.path.insert(0, FOLDER)  # noqa: F821
-options = globals()
-for name in [*options.get("RELOAD", "").split(","), MODULE]:  # noqa: F821
+options = globals()  # the caller defines the variables
+if options["FOLDER"] not in sys.path:
+    sys.path.insert(0, options["FOLDER"])
+for name in [*options.get("RELOAD", "").split(","), options["MODULE"]]:
     if name:
         module = importlib.reload(importlib.import_module(name))
 getattr(module, options.get("FUNCTION", "build"))()

@@ -40,7 +40,7 @@ from typing import Any
 try:
     from . import auth
 except ImportError:
-    import auth
+    import auth  # type: ignore[no-redef]
 
 # Global registry of active servers for cleanup on Python exit
 # Uses weak references to avoid preventing garbage collection

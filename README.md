@@ -164,17 +164,17 @@ just docker::build-multi  # Build multi-arch (amd64 + arm64)
 
 #### Environment Variables
 
-| Variable              | Description                                          | Default     |
-| --------------------- | ---------------------------------------------------- | ----------- |
-| `FREECAD_MODE`        | Connection mode: `xmlrpc`, `socket`, or `embedded`   | `xmlrpc`    |
-| `FREECAD_PATH`        | Path to FreeCAD's lib directory (embedded mode only) | Auto-detect |
-| `FREECAD_SOCKET_HOST` | Socket/XML-RPC server hostname                       | `localhost` |
-| `FREECAD_SOCKET_PORT` | JSON-RPC socket server port                          | `9876`      |
-| `FREECAD_XMLRPC_PORT` | XML-RPC server port                                  | `9875`      |
-| `FREECAD_HTTP_HOST`   | HTTP transport bind address                          | `127.0.0.1` |
-| `FREECAD_HTTP_PORT`   | HTTP transport port                                  | `8000`      |
-| `FREECAD_TIMEOUT_MS`  | Execution timeout in ms                              | `30000`     |
-| `FREECAD_ENABLE_UNSAFE_TOOLS` | Expose arbitrary Python and macro tools    | `false`     |
+| Variable                      | Description                                          | Default     |
+| ----------------------------- | ---------------------------------------------------- | ----------- |
+| `FREECAD_MODE`                | Connection mode: `xmlrpc`, `socket`, or `embedded`   | `xmlrpc`    |
+| `FREECAD_PATH`                | Path to FreeCAD's lib directory (embedded mode only) | Auto-detect |
+| `FREECAD_SOCKET_HOST`         | Socket/XML-RPC server hostname                       | `localhost` |
+| `FREECAD_SOCKET_PORT`         | JSON-RPC socket server port                          | `9876`      |
+| `FREECAD_XMLRPC_PORT`         | XML-RPC server port                                  | `9875`      |
+| `FREECAD_HTTP_HOST`           | HTTP transport bind address                          | `127.0.0.1` |
+| `FREECAD_HTTP_PORT`           | HTTP transport port                                  | `8000`      |
+| `FREECAD_TIMEOUT_MS`          | Execution timeout in ms                              | `30000`     |
+| `FREECAD_ENABLE_UNSAFE_TOOLS` | Expose arbitrary Python and macro tools              | `false`     |
 
 #### Security boundary
 
@@ -377,13 +377,13 @@ in GUI mode; they will return an error in headless mode.
 
 #### Execution & Debugging (5 tools)
 
-| Tool                         | Description                                                   | Mode |
-| ---------------------------- | ------------------------------------------------------------- | ---- |
-| `execute_python` (unsafe, opt-in) | Execute arbitrary Python code in FreeCAD's context       | All  |
-| `get_freecad_version`        | Get FreeCAD version, build date, and Python version           | All  |
-| `get_connection_status`      | Check MCP bridge connection status and latency                | All  |
-| `get_console_output`         | Get recent FreeCAD console output (up to N lines)             | All  |
-| `get_mcp_server_environment` | Get Robust MCP Server environment (OS, hostname, instance_id) | All  |
+| Tool                              | Description                                                   | Mode |
+| --------------------------------- | ------------------------------------------------------------- | ---- |
+| `execute_python` (unsafe, opt-in) | Execute arbitrary Python code in FreeCAD's context            | All  |
+| `get_freecad_version`             | Get FreeCAD version, build date, and Python version           | All  |
+| `get_connection_status`           | Check MCP bridge connection status and latency                | All  |
+| `get_console_output`              | Get recent FreeCAD console output (up to N lines)             | All  |
+| `get_mcp_server_environment`      | Get Robust MCP Server environment (OS, hostname, instance_id) | All  |
 
 #### Document Management (7 tools)
 

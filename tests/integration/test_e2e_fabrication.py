@@ -78,6 +78,7 @@ def mode(request, tmp_path_factory):
         pytest.skip("FreeCAD binary not found")
     if gui and not os.environ.get("DISPLAY"):
         pytest.skip("No display")
+    assert binary is not None  # skip() does not return
     script = BRIDGE / ("startup_bridge.py" if gui else "blocking_bridge.py")
     home = tmp_path_factory.mktemp("freecad-home")
     process = ManagedFreeCADProcess(
